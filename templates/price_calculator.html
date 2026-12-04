@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ active_store.name }} — Price Calculator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <style>
+    .calc-form-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin-bottom: 12px;
+      table-layout: fixed;
+    }
+
+    .calc-form-table th,
+    .calc-form-table td {
+      border: 1px solid var(--border-light);
+      padding: 6px 7px;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .calc-form-table th {
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      white-space: normal;
+      line-height: 1.2;
+    }
+
+    .calc-form-table input,
+    .calc-form-table select {
+      padding: 6px 7px;
+      font-size: 12.5px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .calc-output-table th {
+      background: var(--maroon);
+      color: #ffffff;
+      border-color: var(--maroon);
+      text-align: center;
+    }
+
+    .calc-output-table td {
+      text-align: center;
+      font-size: 12px;
+      padding: 7px 5px;
+    }
+
+    .calc-output-table td.price-highlight {
+      background: var(--maroon);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .calc-matrix-table {
+      width: 100%;
+      table-layout: auto;
+    }
+
+    .calc-matrix-table th {
+      background: var(--maroon);
+      color: #ffffff;
+      white-space: normal;
+      line-height: 1.2;
+      font-size: 10.5px;
+      padding: 7px 5px;
+      text-align: center;
+    }
+
+    .calc-matrix-table td {
+      padding: 6px 5px;
+      font-size: 11.5px;
+      white-space: nowrap;
+      text-align: center;
+      border-right: 1px solid var(--border-light);
+    }
+
+    .calc-matrix-table tbody tr:nth-child(even) td {
+      background: #fafafa;
+    }
+
+    .price-calc-layout {
+      grid-template-columns: minmax(0, 1fr) 280px;
+    }
+
+    @media (max-width: 960px) {
+      .price-calc-layout {
+        grid-template-columns: 1fr;
+      }
+      .calc-form-table {
+        table-layout: auto;
+      }
+      .calc-form-table input,
+      .calc-form-table select {
+        min-width: 95px;
+      }
+    }
+
+    .auto-weights-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0 14px;
+    }
+
+    .weight-pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--maroon-tint);
+      border: 1px solid var(--maroon-border);
+      color: var(--maroon);
+    }
+
+    .carat-chips-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .carat-chip-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 5px 4px;
+      border: 1px solid var(--border-medium);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #ffffff;
+      user-select: none;
+    }
+
+    .carat-chip-label input {
+      width: auto;
+      margin: 0;
+    }
+
+    .carat-chip-label:has(input:checked) {
+      background: var(--maroon);
+      color: #ffffff;
+      border-color: var(--maroon);
+    }
+
+    .sidebar-rates-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .sidebar-rates-table th,
+    .sidebar-rates-table td {
+      border: 1px solid var(--border-light);
+      padding: 5px 6px;
+      text-align: left;
+    }
+
+    .sidebar-rates-table th {
+      background: var(--bg-subtle);
+      font-size: 11px;
+    }
+
+    .sidebar-rates-table input {
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+
+    .mini-link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--maroon);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+
+<body class="{{ active_store.theme_class }}">
+  {% set active_page = 'price_calculator' %}
+  {% include '_nav_shell.html' %}
+
+  <div class="app-main">
+    <main class="container">
+      <div class="page-header">
+        <div>
+          <h1>Jewelry Price Calculator</h1>
+          <p>Quick single-item calculator at the top and full tabular variations matrix below with live rate controls on the right.</p>
+        </div>
+      </div>
+
+      <div id="priceAlert" class="alert hidden"></div>
+
+      <!-- Top Section: Quick Calculator in Tabular Form -->
+      <section class="card">
+        <h2 class="card-title">
+          1. Quick Calculator
+          <button type="button" id="qcResetBtn" class="btn btn-outline">Reset Quick Defaults</button>
+        </h2>
+
+        <div class="table-wrap">
+          <table class="calc-form-table">
+            <thead>
+              <tr>
+                <th>Center Stone Type</th>
+                <th>Center Carat (ct)</th>
+                <th>Center Rate (/ct)</th>
+                <th>Side Stone Type</th>
+                <th>Side Carat (ct)</th>
+                <th>Side Rate (/ct)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <select id="qcDiamondType">
+                    <option value="Moissanite">Moissanite</option>
+                    <option value="Fancy/Color Moissanite">Fancy/Color Moissanite</option>
+                    <option value="Lab Grown Diamond">Lab Grown Diamond</option>
+                    <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
+                    <option value="Fancy Lab Grown">Fancy Lab Grown</option>
+                    <option value="Color Stone">Color Stone</option>
+                    <option value="CZ">CZ</option>
+                  </select>
+                </td>
+                <td>
+                  <select id="qcCenterCaratSelect">
+                    <option value="1.0">1.0 ct</option>
+                    <option value="1.5">1.5 ct</option>
+                    <option value="2.0">2.0 ct</option>
+                    <option value="2.5">2.5 ct</option>
+                    <option value="3.0">3.0 ct</option>
+                    <option value="3.5">3.5 ct</option>
+                    <option value="4.0">4.0 ct</option>
+                    <option value="4.5">4.5 ct</option>
+                    <option value="5.0">5.0 ct</option>
+                    <option value="6.0">6.0 ct</option>
+                    <option value="7.0">7.0 ct</option>
+                    <option value="8.0">8.0 ct</option>
+                    <option value="9.0">9.0 ct</option>
+                    <option value="10.0">10.0 ct</option>
+                    <option value="11.0">11.0 ct</option>
+                    <option value="12.0">12.0 ct</option>
+                    <option value="13.0">13.0 ct</option>
+                    <option value="14.0">14.0 ct</option>
+                    <option value="15.0">15.0 ct</option>
+                    <option value="__custom__">Custom</option>
+                  </select>
+                  <input type="number" id="qcCenterCaratCustom" class="hidden" step="any" min="0" value="1.0"
+                    placeholder="Custom ct" style="margin-top:6px;" />
+                </td>
+                <td><input type="number" id="qcCenterRate" step="any" min="0" /></td>
+                <td>
+                  <select id="qcSideStoneType">
+                    <option value="Moissanite">Moissanite</option>
+                    <option value="Fancy/Color Moissanite">Fancy/Color Moissanite</option>
+                    <option value="Lab Grown Diamond">Lab Grown Diamond</option>
+                    <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
+                    <option value="Fancy Lab Grown">Fancy Lab Grown</option>
+                    <option value="Color Stone">Color Stone</option>
+                    <option value="CZ">CZ</option>
+                  </select>
+                </td>
+                <td><input type="number" id="qcSideCarat" step="any" min="0" value="0" /></td>
+                <td><input type="number" id="qcSideRate" step="any" min="0" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table class="calc-form-table">
+            <thead>
+              <tr>
+                <th>Metal</th>
+                <th>14K Gold Wt (g)</th>
+                <th>Metal Rate (/g)</th>
+                <th>Labour (/g)</th>
+                <th>Shipping</th>
+                <th>Profit Margin (%)</th>
+                <th>Etsy Charges (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <select id="qcMetal">
+                    <option value="Silver">Silver</option>
+                    <option value="Vermeil">Vermeil</option>
+                    <option value="10KT Gold">10KT Gold</option>
+                    <option value="14KT Gold" selected>14KT Gold</option>
+                    <option value="18KT Gold">18KT Gold</option>
+                    <option value="Platinum">Platinum</option>
+                  </select>
+                </td>
+                <td><input type="number" id="qcGold14kWeight" step="any" min="0" value="0" /></td>
+                <td><input type="number" id="qcMetalRate" step="any" min="0" /></td>
+                <td><input type="number" id="qcMetalLabour" step="any" min="0" /></td>
+                <td><input type="number" id="qcShipping" step="any" min="0" /></td>
+                <td><input type="number" id="qcProfitMargin" step="any" min="0" value="30" /></td>
+                <td><input type="number" id="qcEtsyCharges" step="any" min="0" value="25" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="qcAutoWeightsStrip" class="auto-weights-strip"></div>
+
+        <div class="table-wrap">
+          <table class="calc-form-table calc-output-table" style="margin-bottom:0;">
+            <thead>
+              <tr>
+                <th>Metal</th>
+                <th>Metal Wt (g)</th>
+                <th>Metal Amt</th>
+                <th>Labour Amt</th>
+                <th>Diamond Amt</th>
+                <th>Shipping</th>
+                <th>Total Amt</th>
+                <th>+ Margin</th>
+                <th>+ Etsy</th>
+                <th>Total</th>
+                <th>$ Price</th>
+              </tr>
+            </thead>
+            <tbody id="qcResultBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Main Calculator: Left Tabular Matrix + Right Rate & Options Sidebar -->
+      <div class="orders-layout price-calc-layout">
+        <section class="card">
+          <div class="card-title" style="flex-wrap:wrap;gap:10px;">
+            <span>2. Main Calculator — Variations Table</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <label for="mcTableMetalFilter" style="margin:0;text-transform:none;letter-spacing:0;">Filter Metal:</label>
+              <select id="mcTableMetalFilter" style="width:auto;padding:6px 10px;">
+                <option value="ALL">All Metals</option>
+                <option value="Silver">Silver</option>
+                <option value="Vermeil">Vermeil</option>
+                <option value="10KT Gold">10KT Gold</option>
+                <option value="14KT Gold">14KT Gold</option>
+                <option value="18KT Gold">18KT Gold</option>
+                <option value="Platinum">Platinum</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="mcAutoWeightsStrip" class="auto-weights-strip"></div>
+
+          <div class="table-wrap">
+            <table class="data-table calc-matrix-table">
+              <thead>
+                <tr>
+                  <th>Metal</th>
+                  <th>Metal Wt</th>
+                  <th>Metal Amt</th>
+                  <th>Labour Amt</th>
+                  <th>Center Wt</th>
+                  <th>Side Wt</th>
+                  <th>Diamond Amt</th>
+                  <th>Shipping</th>
+                  <th>Total Amt</th>
+                  <th>+ Margin</th>
+                  <th>+ Etsy</th>
+                  <th>Total</th>
+                  <th>$ Price</th>
+                </tr>
+              </thead>
+              <tbody id="mcVariationsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Right-Hand Rate & Options Sidebar -->
+        <aside class="card orders-filter-aside">
+          <div class="card-title" style="margin-bottom:12px;">
+            <span>Calculator Settings</span>
+            <button type="button" id="mcResetDefaultsBtn" class="mini-link-btn">Reset Defaults</button>
+          </div>
+
+          <div class="field" style="margin-bottom:10px;">
+            <label for="mcCenterType">Center Stone Type</label>
+            <select id="mcCenterType">
+              <option value="Moissanite">Moissanite</option>
+              <option value="Fancy/Color Moissanite">Fancy/Color Moissanite</option>
+              <option value="Lab Grown Diamond">Lab Grown Diamond</option>
+              <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
+              <option value="Fancy Lab Grown">Fancy Lab Grown</option>
+              <option value="Color Stone">Color Stone</option>
+              <option value="CZ">CZ</option>
+            </select>
+          </div>
+
+          <div class="grid-2" style="gap:8px;margin-bottom:10px;">
+            <div class="field">
+              <label for="mcCenterRate">Center Rate (/ct)</label>
+              <input type="number" id="mcCenterRate" step="any" min="0" />
+            </div>
+            <div class="field">
+              <label for="mcSideRate">Side Rate (/ct)</label>
+              <input type="number" id="mcSideRate" step="any" min="0" />
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:8px;margin-bottom:12px;">
+            <div class="field">
+              <label for="mcSideType">Side Stone Type</label>
+              <select id="mcSideType">
+                <option value="Moissanite">Moissanite</option>
+                <option value="Fancy/Color Moissanite">Fancy/Color Moissanite</option>
+                <option value="Lab Grown Diamond">Lab Grown Diamond</option>
+                <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
+                <option value="Fancy Lab Grown">Fancy Lab Grown</option>
+                <option value="Color Stone">Color Stone</option>
+                <option value="CZ">CZ</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mcSideCarat">Side Carat (ct)</label>
+              <input type="number" id="mcSideCarat" step="any" min="0" value="0" />
+            </div>
+          </div>
+
+          <div class="field" style="margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label style="margin:0;">Center Carat Weights (1–15 ct)</label>
+              <span style="display:flex;gap:8px;">
+                <button type="button" id="mcSelect1to5Btn" class="mini-link-btn">1–5 ct</button>
+                <button type="button" id="mcSelectAllCaratsBtn" class="mini-link-btn">All</button>
+                <button type="button" id="mcClearCaratsBtn" class="mini-link-btn">Clear</button>
+              </span>
+            </div>
+            <div id="mcCaratChips" class="carat-chips-grid"></div>
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <label for="mcCustomCarats">Custom Center Carat(s)</label>
+            <input type="text" id="mcCustomCarats" placeholder="e.g. 1.75, 2.25, 12.5" />
+          </div>
+
+          <div class="field" style="margin-bottom:12px;">
+            <label for="mcGold14kWeight">14K Gold Weight (g)</label>
+            <input type="number" id="mcGold14kWeight" step="any" min="0" value="0" />
+          </div>
+
+          <div class="grid-2" style="gap:8px;margin-bottom:12px;">
+            <div class="field">
+              <label for="mcShipping">Shipping</label>
+              <input type="number" id="mcShipping" step="any" min="0" />
+            </div>
+            <div class="field">
+              <label for="mcProfitMargin">Margin (%)</label>
+              <input type="number" id="mcProfitMargin" step="any" min="0" value="30" />
+            </div>
+            <div class="field">
+              <label for="mcEtsyCharges">Etsy (%)</label>
+              <input type="number" id="mcEtsyCharges" step="any" min="0" value="25" />
+            </div>
+            <div class="field">
+              <label for="mcUsdRate">USD Divisor</label>
+              <input type="number" id="mcUsdRate" step="any" min="1" value="100" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Metal Rates &amp; Labour (/g)</label>
+            <table class="sidebar-rates-table">
+              <thead>
+                <tr>
+                  <th>Metal</th>
+                  <th>Rate</th>
+                  <th>Labour</th>
+                </tr>
+              </thead>
+              <tbody id="mcMetalRatesBody"></tbody>
+            </table>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/price_calculator.js') }}"></script>
+</body>
+
+</html>

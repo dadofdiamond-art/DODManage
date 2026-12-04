@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ active_store.name }} — Diamond Calculator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <style>
+    .diamond-group-block {
+      margin-bottom: 22px;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--bg-surface);
+    }
+
+    .diamond-group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--maroon);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .diamond-group-count {
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    .calc-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .calc-toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-whatsapp {
+      background: #16a34a;
+      color: #ffffff;
+      border-color: #16a34a;
+    }
+
+    .btn-whatsapp:hover:not(:disabled) {
+      background: #15803d;
+    }
+
+    body.theme-moren .btn-whatsapp {
+      background: #111111;
+      color: #ffffff;
+      border-color: #111111;
+    }
+
+    body.theme-moren .btn-whatsapp:hover:not(:disabled) {
+      background: #2d2d2d;
+    }
+  </style>
+</head>
+
+<body class="{{ active_store.theme_class }}">
+  {% set active_page = 'diamond_calculator' %}
+  {% include '_nav_shell.html' %}
+
+  <div class="app-main">
+    <main class="container">
+      <div class="page-header">
+        <div>
+          <h1>Diamond Size &amp; Carat Entry</h1>
+          <p>Enter carat manually to auto-select the matching or nearest higher size (mm) from the chart, then group entries by diamond type and share via WhatsApp.</p>
+        </div>
+      </div>
+
+      <div id="calcAlert" class="alert hidden"></div>
+
+      <section class="card">
+        <h2 class="card-title">
+          <span id="calcFormTitle">Add Diamond Entry</span>
+          <span class="badge-note">Auto-matches Chart Size (mm)</span>
+        </h2>
+
+        <form id="diamondCalcForm" novalidate>
+          <div class="grid-3">
+            <div class="field">
+              <label for="calcDiamondType">Diamond Type <span class="req">*</span></label>
+              <select id="calcDiamondType" required>
+                {% for st in stone_types %}
+                <option value="{{ st }}">{{ st }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="calcDiamondShape">Diamond Shape <span class="req">*</span></label>
+              <select id="calcDiamondShape" required></select>
+            </div>
+
+            <div class="field">
+              <label for="calcDiamondCarat">Diamond Carat (Manual) <span class="req">*</span></label>
+              <input type="text" id="calcDiamondCarat" placeholder="e.g. 0.50, 1.25, 2.00" autocomplete="off" required />
+              <span id="calcChartHint" class="hint">Enter carat to auto-select equal or nearest higher size (mm).</span>
+            </div>
+
+            <div class="field">
+              <label for="calcDiamondSize">Diamond Size (mm) <span id="calcSizeReqMark" class="req">*</span></label>
+              <select id="calcDiamondSize"></select>
+            </div>
+
+            <div class="field">
+              <label for="calcDiamondColor">Color <span class="hint">(Optional)</span></label>
+              <input type="text" id="calcDiamondColor" maxlength="40" placeholder="e.g. D, E-F, GH, Blue" />
+            </div>
+
+            <div class="field">
+              <label for="calcDiamondQty">Quantity <span class="hint">(Optional)</span></label>
+              <input type="number" id="calcDiamondQty" min="1" value="1" placeholder="e.g. 1" />
+            </div>
+
+            <div class="field span-2">
+              <label for="calcDiamondNote">Remark <span class="hint">(Optional)</span></label>
+              <input type="text" id="calcDiamondNote" maxlength="120" placeholder="Optional note" />
+            </div>
+          </div>
+
+          <div class="form-actions" style="margin-top: 16px;">
+            <button type="button" id="cancelEditCalcBtn" class="btn btn-outline hidden">Cancel Edit</button>
+            <button type="submit" id="saveCalcEntryBtn" class="btn btn-primary">+ Add Entry</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="calc-toolbar">
+          <h2 class="card-title" style="margin: 0; border-bottom: none; padding-bottom: 0;">
+            Diamond Output List (<span id="totalCalcCount">0</span>)
+          </h2>
+          <div class="calc-toolbar-actions">
+            <button type="button" id="shareWhatsappBtn" class="btn btn-whatsapp">Share on WhatsApp</button>
+            <button type="button" id="clearAllEntriesBtn" class="btn btn-danger">Clear All</button>
+          </div>
+        </div>
+
+        <div id="diamondOutputSections"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    window.DOD_CALC_CONFIG = {
+      storeKey: {{ active_store.key | tojson }},
+      storeName: {{ active_store.name | tojson }},
+      stoneTypes: {{ stone_types | tojson }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/stone_size_chart.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/diamond_calculator.js') }}"></script>
+</body>
+
+</html>

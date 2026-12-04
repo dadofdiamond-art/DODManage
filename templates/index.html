@@ -251,12 +251,12 @@
   <script>
     window.DOD_CONFIG = {
       maxImages: {{ max_images }},
-    maxVideos: { { max_videos } },
-    maxVideoMb: { { max_video_mb } },
-    stoneTypes: { { stone_types | tojson } },
-    stoneShapes: { { stone_shapes | tojson } },
-    sideEngravingMap: { { side_engraving_map | tojson } },
-    engravingPrefix: { { engraving_prefix | tojson } }
+      maxVideos: {{ max_videos }},
+      maxVideoMb: {{ max_video_mb }},
+      stoneTypes: {{ stone_types | tojson }},
+      stoneShapes: {{ stone_shapes | tojson }},
+      sideEngravingMap: {{ side_engraving_map | tojson }},
+      engravingPrefix: {{ engraving_prefix | tojson }}
     };
   </script>
   <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>

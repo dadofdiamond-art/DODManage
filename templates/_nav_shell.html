@@ -47,6 +47,12 @@
       <a href="{{ url_for('orders_page') }}" class="sidebar-link {{ 'active' if active_page == 'orders' else '' }}">
         Orders History
       </a>
+      <a href="{{ url_for('diamond_calculator') }}" class="sidebar-link {{ 'active' if active_page == 'diamond_calculator' else '' }}">
+        Diamond Calculator
+      </a>
+      <a href="{{ url_for('price_calculator') }}" class="sidebar-link {{ 'active' if active_page == 'price_calculator' else '' }}">
+        Price Calculator
+      </a>
       {% if session.get('role') == 'admin' %}
       <a href="{{ url_for('admin_users') }}" class="sidebar-link {{ 'active' if active_page == 'admin_users' else '' }}">
         Add Users

@@ -1200,3 +1200,87 @@ def test_factory_name_and_person_name_pdf_and_order_history_edit(app_client):
         assert "Ramesh Karigar" in html
     assert os.path.isfile(os.path.join(pdf_dir, "DODFAC01_workpdf.pdf"))
     assert os.path.isfile(os.path.join(pdf_dir, "DODFAC01_ourpdf.pdf"))
+
+
+def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
+    client, _app, _db_path, _pdf_dir = app_client
+
+    # Sidebar includes links to /diamond-calculator and /price-calculator
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'href="/diamond-calculator"' in home_html
+    assert "Diamond Calculator" in home_html
+    assert 'href="/price-calculator"' in home_html
+    assert "Price Calculator" in home_html
+
+    # Diamond Calculator page renders in DOD theme and Moren B&W theme, with Color & without Copy Text
+    calc_html = client.get("/diamond-calculator").get_data(as_text=True)
+    assert 'id="calcDiamondType"' in calc_html
+    assert 'id="calcDiamondShape"' in calc_html
+    assert 'id="calcDiamondCarat"' in calc_html
+    assert 'id="calcDiamondSize"' in calc_html
+    assert 'id="calcDiamondColor"' in calc_html
+    assert 'id="diamondOutputSections"' in calc_html
+    assert 'id="shareWhatsappBtn"' in calc_html
+    assert 'id="copyTextBtn"' not in calc_html
+    assert 'id="clearAllEntriesBtn"' in calc_html
+    assert 'class="theme-dod"' in calc_html
+
+    # Price Calculator page renders tabular Quick Calculator + Main Calculator with right sidebar
+    price_html = client.get("/price-calculator").get_data(as_text=True)
+    for expected_id in (
+        'id="qcDiamondType"',
+        'id="qcCenterCaratSelect"',
+        'id="qcCenterRate"',
+        'id="qcSideStoneType"',
+        'id="qcSideCarat"',
+        'id="qcSideRate"',
+        'id="qcMetal"',
+        'id="qcMetalRate"',
+        'id="qcProfitMargin"',
+        'id="qcEtsyCharges"',
+        'id="qcResultBody"',
+        'id="mcCenterType"',
+        'id="mcSideType"',
+        'id="mcCaratChips"',
+        'id="mcCustomCarats"',
+        'id="mcGold14kWeight"',
+        'id="mcMetalRatesBody"',
+        'id="mcVariationsBody"',
+    ):
+        assert expected_id in price_html
+    assert 'class="theme-dod"' in price_html
+    assert "orders-layout" in price_html
+    assert "orders-filter-aside" in price_html
+    assert 'id="qcGold14kWeight" step="any" min="0" value="0"' in price_html
+    assert 'id="mcGold14kWeight" step="any" min="0" value="0"' in price_html
+    assert "<th>50% Etsy</th>" not in price_html
+    matrix_header = price_html.split('class="data-table calc-matrix-table"')[1].split('id="mcVariationsBody"')[0]
+    for hidden_col in ("<th>Diamond (ct)</th>", "<th>Rate</th>", "<th>Center Rate</th>", "<th>Side Rate</th>", "<th>50% Etsy</th>"):
+        assert hidden_col not in matrix_header
+
+    client.post("/switch-store", data={"store": "moren", "next": "/diamond-calculator"})
+    moren_calc_html = client.get("/diamond-calculator").get_data(as_text=True)
+    assert 'class="theme-moren"' in moren_calc_html
+    moren_price_html = client.get("/price-calculator").get_data(as_text=True)
+    assert 'class="theme-moren"' in moren_price_html
+
+    # Verify Diamond Calculator JS logic (Lab Diamond auto-size disabled, Color, WhatsApp, no copyTextBtn)
+    calc_js = client.get("/static/js/diamond_calculator.js").get_data(as_text=True)
+    assert "lookupStoneSizeByCarat" in calc_js
+    assert "isLabGrownSelected" in calc_js
+    assert "copyTextBtn" not in calc_js
+    assert "calc-edit-btn" in calc_js
+    assert "calc-delete-btn" in calc_js
+    assert "clearAllBtn" in calc_js
+    assert "https://wa.me/?text=" in calc_js
+
+    # Verify Price Calculator JS contains spreadsheet metal offsets, updated stone rates, and up to 15 ct options
+    price_js = client.get("/static/js/price_calculator.js").get_data(as_text=True)
+    assert "offsetFrom14k: 0.5" in price_js
+    assert "offsetFrom14k: -0.3" in price_js
+    assert "offsetFrom14k: 0.7" in price_js
+    assert "offsetFrom14k: 0.8" in price_js
+    assert "15.0" in price_js
+    assert "9818" in price_js
+    for rate_str in ('"Moissanite": 1100', '"Fancy/Color Moissanite": 3000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"CZ": 550'):
+        assert rate_str in price_js

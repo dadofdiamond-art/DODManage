@@ -618,6 +618,20 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             drive_status=get_drive_status(),
         )
 
+    @app.route("/diamond-calculator", methods=["GET"])
+    @login_required
+    def diamond_calculator():
+        return render_template(
+            "diamond_calculator.html",
+            stone_types=STONE_TYPES,
+            stone_shapes=STONE_SHAPES,
+        )
+
+    @app.route("/price-calculator", methods=["GET"])
+    @login_required
+    def price_calculator():
+        return render_template("price_calculator.html")
+
     @app.route("/api/drive-status", methods=["GET"])
     @login_required
     def api_drive_status():
