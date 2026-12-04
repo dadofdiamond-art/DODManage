@@ -91,6 +91,7 @@
         <td>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline view-order-btn" data-order-id="${escapeHtml(o.order_id)}">Details</button>
+            <button type="button" class="btn btn-outline edit-order-row-btn" data-order-id="${escapeHtml(o.order_id)}">Edit</button>
             <a href="/orders/${encodeURIComponent(o.order_id)}/workpdf" class="btn btn-primary">Work PDF</a>
             <a href="/orders/${encodeURIComponent(o.order_id)}/ourpdf" class="btn btn-outline">Our PDF</a>
             <button type="button" class="btn btn-danger delete-order-btn" data-order-id="${escapeHtml(o.order_id)}">Delete</button>
@@ -334,6 +335,8 @@
             <p style="margin:4px 0;"><strong>Address:</strong> ${escapeHtml(order.living_address || "—")}</p>
             <p style="margin:4px 0;"><strong>Order Placing Date:</strong> ${escapeHtml(order.order_placing_date || "—")}</p>
             <p style="margin:4px 0;"><strong>Factory Receiving Date:</strong> ${escapeHtml(order.factory_receiving_date || "—")}</p>
+            <p style="margin:4px 0;"><strong>Factory Name:</strong> ${escapeHtml(order.factory_name || "—")}</p>
+            <p style="margin:4px 0;"><strong>Person Name:</strong> ${escapeHtml(order.person_name || "—")}</p>
             <p style="margin:4px 0;"><strong>Dispatch Date:</strong> ${escapeHtml(order.dispatch_date || "—")}</p>
           </div>
           <div>
@@ -391,10 +394,32 @@
     }
   }
 
+  async function openOrderEditorById(orderId) {
+    modal.classList.add("open");
+    modalTitle.textContent = `Edit Order ${orderId}`;
+    modalBody.innerHTML = "<p>Loading order editor...</p>";
+    try {
+      const resp = await fetch(`/api/orders/${encodeURIComponent(orderId)}`);
+      const data = await resp.json();
+      if (!resp.ok || !data.order) {
+        modalBody.innerHTML = `<p>${escapeHtml(data.error || "Failed to load order.")}</p>`;
+        return;
+      }
+      openEditOrderForm(data.order);
+    } catch (_err) {
+      modalBody.innerHTML = "<p>Error fetching order details.</p>";
+    }
+  }
+
   tbody.addEventListener("click", (e) => {
     const viewBtn = e.target.closest(".view-order-btn");
     if (viewBtn) {
       openOrderModal(viewBtn.dataset.orderId);
+      return;
+    }
+    const editRowBtn = e.target.closest(".edit-order-row-btn");
+    if (editRowBtn) {
+      openOrderEditorById(editRowBtn.dataset.orderId);
       return;
     }
     const delBtn = e.target.closest(".delete-order-btn");
@@ -488,6 +513,8 @@
           <div class="field"><label>Dispatch Date</label><input type="date" id="edit_dispatch_date" value="${escapeHtml(order.dispatch_date || "")}" /></div>
           <div class="field"><label>Order Placing Date</label><input type="date" id="edit_order_placing_date" value="${escapeHtml(order.order_placing_date || "")}" /></div>
           <div class="field"><label>Factory Receiving Date</label><input type="date" id="edit_factory_receiving_date" value="${escapeHtml(order.factory_receiving_date || "")}" /></div>
+          <div class="field"><label>Factory Name</label><input type="text" id="edit_factory_name" maxlength="120" value="${escapeHtml(order.factory_name || "")}" placeholder="Enter factory name" /></div>
+          <div class="field"><label>Person Name</label><input type="text" id="edit_person_name" maxlength="120" value="${escapeHtml(order.person_name || "")}" placeholder="Enter person name" /></div>
         </div>
         <div class="grid-3" style="margin-bottom:12px;">
           <div class="field"><label>Product Type *</label><input type="text" id="edit_product_type" value="${escapeHtml(item.product_type || "")}" required /></div>
@@ -559,6 +586,40 @@
     });
     document.getElementById("editOrderForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      const editErrors = [];
+      const cname = document.getElementById("edit_customer_name").value.trim();
+      const mob = document.getElementById("edit_mobile_number").value.trim();
+      const eml = document.getElementById("edit_email").value.trim();
+      const qtyStr = document.getElementById("edit_quantity").value.trim();
+      const sku = document.getElementById("edit_product_sku").value.trim();
+      const ptype = document.getElementById("edit_product_type").value.trim();
+      const mopt = document.getElementById("edit_metal_option").value.trim();
+      const mtone = document.getElementById("edit_metal_tone").value.trim();
+      const sizeVal = document.getElementById("edit_size_or_closure").value.trim();
+
+      const fnameVal = document.getElementById("edit_factory_name").value.trim();
+      const pnameVal = document.getElementById("edit_person_name").value.trim();
+      if (fnameVal.length > 120) editErrors.push("Factory Name must be at most 120 characters.");
+      if (pnameVal.length > 120) editErrors.push("Person Name must be at most 120 characters.");
+      if (cname.length < 2 || cname.length > 120) editErrors.push("Customer Name must be 2–120 characters.");
+      if (mob && (!/^\+?[0-9\s\-()]{7,20}$/.test(mob) || mob.replace(/\D/g, "").length < 7)) {
+        editErrors.push("Mobile Number must be a valid phone number.");
+      }
+      if (eml && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(eml)) editErrors.push("Email must be valid.");
+      if (!ptype) editErrors.push("Product Type is required.");
+      if (!sku) editErrors.push("Product SKU is required.");
+      if (!/^\d+$/.test(qtyStr) || Number(qtyStr) < 1 || Number(qtyStr) > 10000) {
+        editErrors.push("Quantity must be between 1 and 10,000.");
+      }
+      if (!mopt) editErrors.push("Metal Option is required.");
+      if (!mtone) editErrors.push("Metal Tone is required.");
+      if (!sizeVal) editErrors.push("Size / Closure is required.");
+
+      if (editErrors.length) {
+        showOrdersAlert("error", editErrors.join(" "));
+        return;
+      }
+
       const updatedStones = Array.from(editStonesContainer.querySelectorAll(".stone-row")).map((r) => ({
         stone_category: r.querySelector(".edit-stone-category").value.trim(),
         stone_type: r.querySelector(".edit-stone-type").value.trim(),
@@ -583,6 +644,8 @@
       formData.append("dispatch_date", document.getElementById("edit_dispatch_date").value.trim());
       formData.append("order_placing_date", document.getElementById("edit_order_placing_date").value.trim());
       formData.append("factory_receiving_date", document.getElementById("edit_factory_receiving_date").value.trim());
+      formData.append("factory_name", document.getElementById("edit_factory_name").value.trim());
+      formData.append("person_name", document.getElementById("edit_person_name").value.trim());
       formData.append("product_type", document.getElementById("edit_product_type").value.trim());
       formData.append("product_sku", document.getElementById("edit_product_sku").value.trim());
       formData.append("quantity", String(Number(document.getElementById("edit_quantity").value || 1)));

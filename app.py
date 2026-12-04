@@ -48,6 +48,49 @@ MAX_VIDEOS = 2
 DEFAULT_MAX_VIDEO_MB = 200
 
 ORDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9]{1,15}$")
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+PHONE_PATTERN = re.compile(r"^\+?[0-9\s\-()]{7,20}$")
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+IGI_PATTERN = re.compile(r"^[A-Za-z0-9\- ]{3,40}$")
+
+STORES: dict[str, dict[str, Any]] = {
+    "dod": {
+        "key": "dod",
+        "name": "Dad Of Diamond",
+        "mark": "DOD",
+        "subtitle": "Order Entry",
+        "theme_class": "theme-dod",
+        "pdf_primary": "#3F070C",
+        "pdf_tint": "#fdf6f6",
+        "engraving_prefix": "DOD",
+        "side_engraving_map": {
+            "925 Sterling Silver": "DOD 925S",
+            "10K Solid Gold": "DOD 10KT",
+            "14K Solid Gold": "DOD 14KT",
+            "18K Solid Gold": "DOD 18KT",
+            "950 Platinum": "DOD 950P",
+        },
+        "drive_folder_name": "DOD_Order_Media",
+    },
+    "moren": {
+        "key": "moren",
+        "name": "Moren Studio",
+        "mark": "MS",
+        "subtitle": "Order Entry",
+        "theme_class": "theme-moren",
+        "pdf_primary": "#111111",
+        "pdf_tint": "#f3f4f6",
+        "engraving_prefix": "MOREN",
+        "side_engraving_map": {
+            "925 Sterling Silver": "MOREN 925S",
+            "10K Solid Gold": "MOREN 10KT",
+            "14K Solid Gold": "MOREN 14KT",
+            "18K Solid Gold": "MOREN 18KT",
+            "950 Platinum": "MOREN 950P",
+        },
+        "drive_folder_name": "Moren_Studio_Order_Media",
+    },
+}
 
 METAL_OPTIONS = [
     "925 Sterling Silver",
@@ -68,12 +111,141 @@ SIDE_ENGRAVING_MAP = {
 }
 
 
-def resolve_side_engraving(metal_option: str, explicit_value: str | None = None) -> str:
-    """Return the fixed DOD + metal hallmark side engraving."""
+def resolve_side_engraving(
+    metal_option: str,
+    explicit_value: str | None = None,
+    store_config: dict[str, Any] | None = None,
+) -> str:
+    """Return the fixed store hallmark + metal side engraving."""
     cleaned = (explicit_value or "").strip()
     if cleaned:
         return cleaned
-    return SIDE_ENGRAVING_MAP.get((metal_option or "").strip(), "DOD")
+    store_cfg = store_config or STORES["dod"]
+    engraving_map = store_cfg.get("side_engraving_map") or SIDE_ENGRAVING_MAP
+    prefix = str(store_cfg.get("engraving_prefix") or "DOD")
+    return engraving_map.get((metal_option or "").strip(), prefix)
+
+
+def _is_valid_iso_date(val: str) -> bool:
+    if not DATE_PATTERN.match(val):
+        return False
+    try:
+        parsed = date.fromisoformat(val)
+        return 1900 <= parsed.year <= 2100
+    except ValueError:
+        return False
+
+
+def validate_order_fields(
+    *,
+    customer_name: str,
+    mobile_number: str | None,
+    email: str | None,
+    living_address: str | None,
+    dispatch_date: str | None,
+    order_placing_date: str | None,
+    factory_receiving_date: str | None,
+    factory_name: str | None = None,
+    person_name: str | None = None,
+    product_type: str,
+    product_sku: str,
+    quantity_raw: Any,
+    metal_option: str,
+    metal_tone: str,
+    cad_image_no: str | None,
+    size_or_closure: str,
+    engraving: str | None,
+    special_requirements: str | None,
+    stones: list[dict[str, str]],
+) -> tuple[list[str], int]:
+    """Validate all order, customer, specification, and stone fields."""
+    errors: list[str] = []
+
+    if not customer_name or len(customer_name) < 2:
+        errors.append("Customer Name is required (minimum 2 characters).")
+    elif len(customer_name) > 120:
+        errors.append("Customer Name must be at most 120 characters.")
+
+    if mobile_number:
+        digit_count = sum(ch.isdigit() for ch in mobile_number)
+        if not PHONE_PATTERN.match(mobile_number) or digit_count < 7:
+            errors.append("Mobile Number must be a valid phone number (7–20 digits).")
+
+    if email and not EMAIL_PATTERN.match(email):
+        errors.append("Email Address must be a valid email (e.g. name@example.com).")
+
+    if living_address and len(living_address) > 300:
+        errors.append("Living / Shipping Address must be at most 300 characters.")
+
+    for label, dval in (
+        ("Dispatch Date", dispatch_date),
+        ("Order Placing Date", order_placing_date),
+        ("Factory Receiving Date", factory_receiving_date),
+    ):
+        if dval and not _is_valid_iso_date(dval):
+            errors.append(f"{label} must be a valid date (YYYY-MM-DD).")
+
+    if not product_type:
+        errors.append("Product Type is required.")
+    elif len(product_type) > 100:
+        errors.append("Product Type must be at most 100 characters.")
+
+    if not product_sku:
+        errors.append("Product SKU is required.")
+    elif len(product_sku) > 60:
+        errors.append("Product SKU must be at most 60 characters.")
+
+    if not metal_option:
+        errors.append("Metal Option is required.")
+    elif len(metal_option) > 80:
+        errors.append("Metal Option must be at most 80 characters.")
+
+    if not metal_tone:
+        errors.append("Metal Tone is required.")
+
+    if cad_image_no and len(cad_image_no) > 60:
+        errors.append("CAD Image No. must be at most 60 characters.")
+
+    if not size_or_closure:
+        errors.append("Size / Closure is required.")
+    elif len(size_or_closure) > 80:
+        errors.append("Size / Closure must be at most 80 characters.")
+
+    if engraving and len(engraving) > 120:
+        errors.append("Center Engraving must be at most 120 characters.")
+
+    if special_requirements and len(special_requirements) > 2000:
+        errors.append("Special Requirements must be at most 2000 characters.")
+
+    if factory_name and len(factory_name) > 120:
+        errors.append("Factory Name must be at most 120 characters.")
+
+    if person_name and len(person_name) > 120:
+        errors.append("Person Name must be at most 120 characters.")
+
+    try:
+        quantity = int(str(quantity_raw).strip())
+        if quantity < 1 or quantity > 10000:
+            errors.append("Quantity must be between 1 and 10,000.")
+    except (TypeError, ValueError):
+        quantity = 1
+        errors.append("Quantity must be a valid integer.")
+
+    for idx, stone in enumerate(stones, start=1):
+        qty_str = (stone.get("quantity") or "").strip()
+        if qty_str:
+            if not qty_str.isdigit() or int(qty_str) < 1:
+                errors.append(f"Stone #{idx}: Quantity must be a positive whole number.")
+        carat_str = (stone.get("carat_weight") or "").strip()
+        if carat_str:
+            m = re.search(r"\d+(?:\.\d+)?", carat_str)
+            if not m or float(m.group(0)) <= 0:
+                errors.append(f"Stone #{idx}: Carat Weight must contain a positive number.")
+        igi_str = (stone.get("igi_certificate") or "").strip()
+        if igi_str and not IGI_PATTERN.match(igi_str):
+            errors.append(f"Stone #{idx}: IGI Certificate No. must be 3–40 alphanumeric/hyphen characters.")
+
+    return errors, quantity
 
 
 def clean_stones_payload(stones: list[Any]) -> list[dict[str, str]]:
@@ -153,10 +325,114 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
+    dod_db = app.config["DB_PATH"]
+    dod_upload = app.config["UPLOAD_DIR"]
+    dod_pdf = app.config["PDF_DIR"]
+    app.config.setdefault(
+        "MOREN_DB_PATH",
+        os.environ.get("MOREN_DB_PATH")
+        or os.path.join(os.path.dirname(dod_db), f"moren_{os.path.basename(dod_db)}"),
+    )
+    app.config.setdefault(
+        "MOREN_UPLOAD_DIR",
+        os.environ.get("MOREN_UPLOAD_DIR")
+        or os.path.join(os.path.dirname(dod_upload), f"moren_{os.path.basename(dod_upload)}"),
+    )
+    app.config.setdefault(
+        "MOREN_PDF_DIR",
+        os.environ.get("MOREN_PDF_DIR")
+        or os.path.join(os.path.dirname(dod_pdf), f"moren_{os.path.basename(dod_pdf)}"),
+    )
+
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["PDF_DIR"], exist_ok=True)
+    os.makedirs(app.config["MOREN_UPLOAD_DIR"], exist_ok=True)
+    os.makedirs(app.config["MOREN_PDF_DIR"], exist_ok=True)
     init_db(app.config["DB_PATH"])
+    init_db(app.config["MOREN_DB_PATH"])
     init_auth_tables(app.config["DB_PATH"])
+
+    def _get_active_store() -> tuple[dict[str, Any], str, str, str]:
+        store_key = str(session.get("store") or "dod").strip().lower()
+        if store_key not in STORES:
+            store_key = "dod"
+        store_cfg = STORES[store_key]
+        if store_key == "moren":
+            return (
+                store_cfg,
+                app.config["MOREN_DB_PATH"],
+                app.config["MOREN_UPLOAD_DIR"],
+                app.config["MOREN_PDF_DIR"],
+            )
+        return (
+            store_cfg,
+            app.config["DB_PATH"],
+            app.config["UPLOAD_DIR"],
+            app.config["PDF_DIR"],
+        )
+
+    def _upload_to_store_drive(
+        store_cfg: dict[str, Any],
+        order_id: str,
+        local_entries: list[dict[str, str]],
+    ) -> tuple[list[dict[str, Any]], bool, str | None]:
+        drive_status = get_drive_status()
+        if not drive_status.get("configured"):
+            records = [
+                {
+                    "media_type": e["media_type"],
+                    "local_temp_path": e["local_temp_path"],
+                    "drive_file_id": None,
+                    "drive_view_link": None,
+                }
+                for e in local_entries
+            ]
+            return records, False, "Google Drive credentials are not configured yet; media saved locally."
+
+        try:
+            if store_cfg["key"] == "moren":
+                records = upload_order_media(
+                    order_id,
+                    local_entries,
+                    root_folder_id=os.environ.get("MOREN_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                )
+            else:
+                records = upload_order_media(order_id, local_entries)
+            return records, True, None
+        except Exception as exc:  # noqa: BLE001
+            records = [
+                {
+                    "media_type": e["media_type"],
+                    "local_temp_path": e["local_temp_path"],
+                    "drive_file_id": None,
+                    "drive_view_link": None,
+                }
+                for e in local_entries
+            ]
+            return records, False, f"Google Drive upload failed ({exc}); media saved locally."
+
+    @app.context_processor
+    def inject_store_context():
+        store_cfg, _db, _up, _pdf = _get_active_store()
+        return {
+            "active_store": store_cfg,
+            "all_stores": STORES,
+            "drive_status": get_drive_status(),
+            "current_username": session.get("username"),
+            "current_role": session.get("role"),
+        }
+
+    @app.route("/switch-store", methods=["POST"])
+    @login_required
+    def switch_store():
+        target = (request.form.get("store") or "").strip().lower()
+        if target in STORES:
+            session["store"] = target
+        next_url = (request.form.get("next") or "").strip()
+        if next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
+        return redirect(url_for("index"))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -165,10 +441,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             password = request.form.get("password", "")
             user = verify_user(username, password, db_path=app.config["DB_PATH"])
             if user:
+                active_store_key = session.get("store", "dod")
                 session.clear()
                 session["user_id"] = user["id"]
                 session["username"] = user["username"]
                 session["role"] = user["role"]
+                session["store"] = active_store_key if active_store_key in STORES else "dod"
                 return redirect(url_for("index"))
             flash("Invalid username or password.", "error")
         return render_template("login.html")
@@ -225,6 +503,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/", methods=["GET"])
     @login_required
     def index():
+        store_cfg, _db_path, _upload_dir, _pdf_dir = _get_active_store()
         return render_template(
             "index.html",
             drive_status=get_drive_status(),
@@ -236,6 +515,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             max_images=MAX_IMAGES,
             max_videos=MAX_VIDEOS,
             max_video_mb=app.config["MAX_VIDEO_SIZE_MB"],
+            side_engraving_map=store_cfg["side_engraving_map"],
+            engraving_prefix=store_cfg["engraving_prefix"],
         )
 
     def _parse_order_date(order: dict[str, Any]) -> date | None:
@@ -316,13 +597,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/orders", methods=["GET"])
     @login_required
     def orders_page():
+        _store_cfg, db_path, _upload_dir, _pdf_dir = _get_active_store()
         query = request.args.get("q", "").strip()
         date_range = request.args.get("date_range", "").strip()
         date_from = request.args.get("date_from", "").strip()
         date_to = request.args.get("date_to", "").strip()
         stone_type = request.args.get("stone_type", "").strip()
 
-        orders = list_all_orders(search_query=query, db_path=app.config["DB_PATH"])
+        orders = list_all_orders(search_query=query, db_path=db_path)
         orders = _filter_orders(orders, date_range, date_from, date_to, stone_type)
         return render_template(
             "orders.html",
@@ -344,9 +626,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/api/check-order-id/<order_id>", methods=["GET"])
     @login_required
     def api_check_order_id(order_id: str):
+        _store_cfg, db_path, _upload_dir, _pdf_dir = _get_active_store()
         cleaned = (order_id or "").strip()
         valid_format = bool(ORDER_ID_PATTERN.match(cleaned))
-        exists = order_exists(cleaned, db_path=app.config["DB_PATH"]) if valid_format else False
+        exists = order_exists(cleaned, db_path=db_path) if valid_format else False
         return jsonify(
             {
                 "order_id": cleaned,
@@ -359,20 +642,22 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/api/orders", methods=["GET"])
     @login_required
     def api_list_orders():
+        _store_cfg, db_path, _upload_dir, _pdf_dir = _get_active_store()
         query = request.args.get("q", "").strip()
         date_range = request.args.get("date_range", "").strip()
         date_from = request.args.get("date_from", "").strip()
         date_to = request.args.get("date_to", "").strip()
         stone_type = request.args.get("stone_type", "").strip()
 
-        orders = list_all_orders(search_query=query, db_path=app.config["DB_PATH"])
+        orders = list_all_orders(search_query=query, db_path=db_path)
         orders = _filter_orders(orders, date_range, date_from, date_to, stone_type)
         return jsonify({"orders": orders, "count": len(orders)})
 
     @app.route("/api/orders/<order_id>", methods=["GET"])
     @login_required
     def api_get_order(order_id: str):
-        order = get_order_by_id(order_id, db_path=app.config["DB_PATH"])
+        _store_cfg, db_path, _upload_dir, _pdf_dir = _get_active_store()
+        order = get_order_by_id(order_id, db_path=db_path)
         if order is None:
             return jsonify({"error": f"Order '{order_id}' not found."}), 404
         return jsonify({"order": order})
@@ -380,7 +665,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/api/orders/<order_id>", methods=["PUT"])
     @login_required
     def api_update_order(order_id: str):
-        existing = get_order_by_id(order_id, db_path=app.config["DB_PATH"])
+        store_cfg, db_path, upload_dir, pdf_dir = _get_active_store()
+        existing = get_order_by_id(order_id, db_path=db_path)
         if existing is None:
             return jsonify({"ok": False, "error": f"Order '{order_id}' not found."}), 404
 
@@ -391,33 +677,24 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             payload = request.get_json(silent=True) or {}
 
         customer_name = str(payload.get("customer_name") or "").strip()
+        mobile_number = str(payload.get("mobile_number") or "").strip() or None
+        email = str(payload.get("email") or "").strip() or None
+        living_address = str(payload.get("living_address") or "").strip() or None
+        dispatch_date = str(payload.get("dispatch_date") or "").strip() or None
+        order_placing_date = str(payload.get("order_placing_date") or "").strip() or None
+        factory_receiving_date = str(payload.get("factory_receiving_date") or "").strip() or None
+        factory_name = str(payload.get("factory_name") or "").strip() or None
+        person_name = str(payload.get("person_name") or "").strip() or None
         product_type = str(payload.get("product_type") or "").strip()
         product_sku = str(payload.get("product_sku") or "").strip()
         metal_option = str(payload.get("metal_option") or "").strip()
         metal_tone = str(payload.get("metal_tone") or "").strip()
+        cad_image_no = str(payload.get("cad_image_no") or "").strip() or None
         size_or_closure = str(payload.get("size_or_closure") or "").strip()
+        engraving = str(payload.get("engraving") or "").strip() or None
+        special_requirements = str(payload.get("special_requirements") or "").strip() or None
 
         errors: list[str] = []
-        if not customer_name:
-            errors.append("Customer Name is required.")
-        if not product_type:
-            errors.append("Product Type is required.")
-        if not product_sku:
-            errors.append("Product SKU is required.")
-        if not metal_option:
-            errors.append("Metal Option is required.")
-        if not metal_tone:
-            errors.append("Metal Tone is required.")
-        if not size_or_closure:
-            errors.append("Size / Closure is required.")
-
-        try:
-            quantity = int(payload.get("quantity", 1))
-            if quantity < 1:
-                errors.append("Quantity must be at least 1.")
-        except (TypeError, ValueError):
-            quantity = 1
-            errors.append("Quantity must be a valid integer.")
 
         if is_multipart:
             raw_stones_str = payload.get("stone_details_json")
@@ -436,6 +713,30 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if not isinstance(raw_stones, list):
             errors.append("Invalid stone_details payload.")
             raw_stones = []
+
+        cleaned_stones = clean_stones_payload(raw_stones)
+        field_errors, quantity = validate_order_fields(
+            customer_name=customer_name,
+            mobile_number=mobile_number,
+            email=email,
+            living_address=living_address,
+            dispatch_date=dispatch_date,
+            order_placing_date=order_placing_date,
+            factory_receiving_date=factory_receiving_date,
+            factory_name=factory_name,
+            person_name=person_name,
+            product_type=product_type,
+            product_sku=product_sku,
+            quantity_raw=payload.get("quantity", 1),
+            metal_option=metal_option,
+            metal_tone=metal_tone,
+            cad_image_no=cad_image_no,
+            size_or_closure=size_or_closure,
+            engraving=engraving,
+            special_requirements=special_requirements,
+            stones=cleaned_stones,
+        )
+        errors.extend(field_errors)
 
         # Handle media removals & additions
         remove_media_ids: list[int] = []
@@ -487,7 +788,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         canonical_id = existing["order_id"]
         if remove_media_ids:
             deleted_rows = delete_order_media_by_ids(
-                canonical_id, remove_media_ids, db_path=app.config["DB_PATH"]
+                canonical_id, remove_media_ids, db_path=db_path
             )
             for row in deleted_rows:
                 local_path = row.get("local_temp_path")
@@ -498,7 +799,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                         pass
 
         if new_images or new_videos:
-            order_upload_dir = os.path.join(app.config["UPLOAD_DIR"], canonical_id)
+            order_upload_dir = os.path.join(upload_dir, canonical_id)
             os.makedirs(order_upload_dir, exist_ok=True)
             local_entries: list[dict[str, str]] = []
             img_offset = len(existing.get("images", []))
@@ -520,42 +821,23 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     {"media_type": "video", "local_temp_path": dest_path, "filename": dest_name}
                 )
 
-            drive_status = get_drive_status()
-            if drive_status.get("configured"):
-                try:
-                    new_media_records = upload_order_media(canonical_id, local_entries)
-                except Exception:  # noqa: BLE001
-                    new_media_records = [
-                        {
-                            "media_type": e["media_type"],
-                            "local_temp_path": e["local_temp_path"],
-                            "drive_file_id": None,
-                            "drive_view_link": None,
-                        }
-                        for e in local_entries
-                    ]
-            else:
-                new_media_records = [
-                    {
-                        "media_type": e["media_type"],
-                        "local_temp_path": e["local_temp_path"],
-                        "drive_file_id": None,
-                        "drive_view_link": None,
-                    }
-                    for e in local_entries
-                ]
-            add_order_media(canonical_id, new_media_records, db_path=app.config["DB_PATH"])
+            new_media_records, _uploaded, _warn = _upload_to_store_drive(
+                store_cfg, canonical_id, local_entries
+            )
+            add_order_media(canonical_id, new_media_records, db_path=db_path)
 
         updated = update_order(
             order_id,
             order_data={
                 "customer_name": customer_name,
-                "mobile_number": payload.get("mobile_number"),
-                "email": payload.get("email"),
-                "living_address": payload.get("living_address"),
-                "dispatch_date": payload.get("dispatch_date"),
-                "order_placing_date": payload.get("order_placing_date"),
-                "factory_receiving_date": payload.get("factory_receiving_date"),
+                "mobile_number": mobile_number,
+                "email": email,
+                "living_address": living_address,
+                "dispatch_date": dispatch_date,
+                "order_placing_date": order_placing_date,
+                "factory_receiving_date": factory_receiving_date,
+                "factory_name": factory_name,
+                "person_name": person_name,
             },
             item_data={
                 "product_type": product_type,
@@ -566,18 +848,20 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "band_tone": payload.get("band_tone"),
                 "prong_tone": payload.get("prong_tone"),
                 "basket_tone": payload.get("basket_tone"),
-                "cad_image_no": payload.get("cad_image_no"),
+                "cad_image_no": cad_image_no,
                 "size_or_closure": size_or_closure,
-                "engraving": payload.get("engraving"),
-                "side_engraving": resolve_side_engraving(metal_option, payload.get("side_engraving")),
-                "special_requirements": payload.get("special_requirements"),
-                "stone_details": clean_stones_payload(raw_stones),
+                "engraving": engraving,
+                "side_engraving": resolve_side_engraving(
+                    metal_option, payload.get("side_engraving"), store_config=store_cfg
+                ),
+                "special_requirements": special_requirements,
+                "stone_details": cleaned_stones,
             },
-            db_path=app.config["DB_PATH"],
+            db_path=db_path,
         )
 
         if updated is not None:
-            generate_both_order_pdfs(updated, output_dir=app.config["PDF_DIR"])
+            generate_both_order_pdfs(updated, output_dir=pdf_dir, store_config=store_cfg)
 
         return jsonify(
             {
@@ -589,14 +873,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         )
 
     def _delete_order_and_files(order_id: str) -> str | None:
-        deleted = delete_order(order_id, db_path=app.config["DB_PATH"])
+        _store_cfg, db_path, upload_dir, pdf_dir = _get_active_store()
+        deleted = delete_order(order_id, db_path=db_path)
         if deleted is None:
             return None
 
         canonical_id = deleted["order_id"]
         safe_order_id = "".join(c for c in canonical_id if c.isalnum() or c in ("-", "_"))
 
-        upload_subdir = os.path.join(app.config["UPLOAD_DIR"], canonical_id)
+        upload_subdir = os.path.join(upload_dir, canonical_id)
         if os.path.isdir(upload_subdir):
             shutil.rmtree(upload_subdir, ignore_errors=True)
 
@@ -605,7 +890,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             get_pdf_filename(canonical_id, "our"),
             f"{safe_order_id}DOD.pdf",
         ):
-            pdf_file = os.path.join(app.config["PDF_DIR"], fname)
+            pdf_file = os.path.join(pdf_dir, fname)
             if os.path.isfile(pdf_file):
                 try:
                     os.remove(pdf_file)
@@ -640,6 +925,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/api/orders", methods=["POST"])
     @login_required
     def api_create_order():
+        store_cfg, db_path, upload_dir, pdf_dir = _get_active_store()
         form = request.form
 
         order_id = (form.get("order_id") or "").strip()
@@ -650,6 +936,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         dispatch_date = (form.get("dispatch_date") or "").strip() or None
         order_placing_date = (form.get("order_placing_date") or "").strip() or None
         factory_receiving_date = (form.get("factory_receiving_date") or "").strip() or None
+        factory_name = (form.get("factory_name") or "").strip() or None
+        person_name = (form.get("person_name") or "").strip() or None
 
         product_type = (form.get("product_type") or "").strip()
         product_sku = (form.get("product_sku") or "").strip()
@@ -662,37 +950,17 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         cad_image_no = (form.get("cad_image_no") or "").strip() or None
         size_or_closure = (form.get("size_or_closure") or "").strip()
         engraving = (form.get("engraving") or "").strip() or None
-        side_engraving = resolve_side_engraving(metal_option, form.get("side_engraving"))
+        side_engraving = resolve_side_engraving(
+            metal_option, form.get("side_engraving"), store_config=store_cfg
+        )
         special_requirements = (form.get("special_requirements") or "").strip() or None
         stones_raw = form.get("stone_details_json") or "[]"
 
-        # Basic field validation
         errors: list[str] = []
         if not ORDER_ID_PATTERN.match(order_id):
             errors.append("Order ID is required, must be alphanumeric, and at most 15 characters.")
-        elif order_exists(order_id, db_path=app.config["DB_PATH"]):
+        elif order_exists(order_id, db_path=db_path):
             errors.append(f"Order ID '{order_id}' already exists. Please enter a unique Order ID.")
-
-        if not customer_name:
-            errors.append("Customer Name is required.")
-        if not product_type:
-            errors.append("Product Type is required.")
-        if not product_sku:
-            errors.append("Product SKU is required.")
-        if not metal_option:
-            errors.append("Metal Option is required.")
-        if not metal_tone:
-            errors.append("Metal Tone is required.")
-        if not size_or_closure:
-            errors.append("Size / Closure is required.")
-
-        try:
-            quantity = int(quantity_raw)
-            if quantity < 1:
-                errors.append("Quantity must be at least 1.")
-        except ValueError:
-            quantity = 1
-            errors.append("Quantity must be a valid integer.")
 
         try:
             stones = json.loads(stones_raw)
@@ -702,16 +970,46 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             stones = []
             errors.append("Invalid stone details payload.")
 
+        clean_stones = clean_stones_payload(stones)
+        field_errors, quantity = validate_order_fields(
+            customer_name=customer_name,
+            mobile_number=mobile_number,
+            email=email,
+            living_address=living_address,
+            dispatch_date=dispatch_date,
+            order_placing_date=order_placing_date,
+            factory_receiving_date=factory_receiving_date,
+            factory_name=factory_name,
+            person_name=person_name,
+            product_type=product_type,
+            product_sku=product_sku,
+            quantity_raw=quantity_raw,
+            metal_option=metal_option,
+            metal_tone=metal_tone,
+            cad_image_no=cad_image_no,
+            size_or_closure=size_or_closure,
+            engraving=engraving,
+            special_requirements=special_requirements,
+            stones=clean_stones,
+        )
+        errors.extend(field_errors)
+
         # Validate uploaded files
-        image_files = [f for f in request.files.getlist("images") if f and f.filename]
+        main_image_files = [f for f in request.files.getlist("main_image") if f and f.filename]
+        extra_image_files = [f for f in request.files.getlist("extra_images") if f and f.filename]
+        legacy_image_files = [f for f in request.files.getlist("images") if f and f.filename]
         video_files = [f for f in request.files.getlist("videos") if f and f.filename]
 
-        if len(image_files) > MAX_IMAGES:
-            errors.append(f"Maximum {MAX_IMAGES} images allowed (received {len(image_files)}).")
+        if len(main_image_files) > 1:
+            errors.append(f"First Image only allows 1 image (received {len(main_image_files)}).")
+
+        total_images = len(main_image_files) + len(extra_image_files) + len(legacy_image_files)
+        if total_images > MAX_IMAGES:
+            errors.append(f"Maximum {MAX_IMAGES} images allowed (received {total_images}).")
         if len(video_files) > MAX_VIDEOS:
             errors.append(f"Maximum {MAX_VIDEOS} videos allowed (received {len(video_files)}).")
 
-        for img in image_files:
+        for img in [*main_image_files, *extra_image_files, *legacy_image_files]:
             ext = os.path.splitext(img.filename)[1].lower()
             if ext not in ALLOWED_IMAGE_EXTENSIONS:
                 errors.append(f"Unsupported image format for '{img.filename}'. Allowed: .jpg, .jpeg, .png, .webp.")
@@ -733,22 +1031,27 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"ok": False, "errors": errors}), 400
 
         # Persist media locally first so PDF generation always has crisp local images
-        order_upload_dir = os.path.join(app.config["UPLOAD_DIR"], order_id)
+        order_upload_dir = os.path.join(upload_dir, order_id)
         os.makedirs(order_upload_dir, exist_ok=True)
 
         local_entries: list[dict[str, str]] = []
-        for idx, img in enumerate(image_files, start=1):
-            safe_name = secure_filename(img.filename) or f"image_{idx}.jpg"
-            dest_name = f"img_{idx:02d}_{safe_name}"
-            dest_path = os.path.join(order_upload_dir, dest_name)
-            img.save(dest_path)
-            local_entries.append(
-                {
-                    "media_type": "image",
-                    "local_temp_path": dest_path,
-                    "filename": dest_name,
-                }
-            )
+        for prefix, files in (
+            ("main", main_image_files),
+            ("extra", extra_image_files),
+            ("img", legacy_image_files),
+        ):
+            for idx, img in enumerate(files, start=1):
+                safe_name = secure_filename(img.filename) or f"{prefix}_{idx}.jpg"
+                dest_name = f"{prefix}_{idx:02d}_{safe_name}"
+                dest_path = os.path.join(order_upload_dir, dest_name)
+                img.save(dest_path)
+                local_entries.append(
+                    {
+                        "media_type": "image",
+                        "local_temp_path": dest_path,
+                        "filename": dest_name,
+                    }
+                )
 
         for idx, vid in enumerate(video_files, start=1):
             safe_name = secure_filename(vid.filename) or f"video_{idx}.mp4"
@@ -768,37 +1071,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         media_records: list[dict[str, Any]] = []
 
         if local_entries:
-            drive_status = get_drive_status()
-            if drive_status.get("configured"):
-                try:
-                    media_records = upload_order_media(order_id, local_entries)
-                    drive_uploaded = True
-                except Exception as exc:  # noqa: BLE001
-                    warnings.append(f"Google Drive upload failed ({exc}); media saved locally.")
-                    media_records = [
-                        {
-                            "media_type": entry["media_type"],
-                            "local_temp_path": entry["local_temp_path"],
-                            "drive_file_id": None,
-                            "drive_view_link": None,
-                        }
-                        for entry in local_entries
-                    ]
-            else:
-                warnings.append(
-                    "Google Drive credentials are not configured yet; media saved locally."
-                )
-                media_records = [
-                    {
-                        "media_type": entry["media_type"],
-                        "local_temp_path": entry["local_temp_path"],
-                        "drive_file_id": None,
-                        "drive_view_link": None,
-                    }
-                    for entry in local_entries
-                ]
-
-        clean_stones = clean_stones_payload(stones)
+            media_records, drive_uploaded, drive_warn = _upload_to_store_drive(
+                store_cfg, order_id, local_entries
+            )
+            if drive_warn:
+                warnings.append(drive_warn)
 
         save_order(
             order_data={
@@ -810,6 +1087,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "dispatch_date": dispatch_date,
                 "order_placing_date": order_placing_date,
                 "factory_receiving_date": factory_receiving_date,
+                "factory_name": factory_name,
+                "person_name": person_name,
             },
             item_data={
                 "product_type": product_type,
@@ -828,14 +1107,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "stone_details": clean_stones,
             },
             media_list=media_records,
-            db_path=app.config["DB_PATH"],
+            db_path=db_path,
         )
 
-        saved_order = get_order_by_id(order_id, db_path=app.config["DB_PATH"])
+        saved_order = get_order_by_id(order_id, db_path=db_path)
         if saved_order is None:
             return jsonify({"ok": False, "errors": ["Failed to load order for PDF generation."]}), 500
 
-        pdfs = generate_both_order_pdfs(saved_order, output_dir=app.config["PDF_DIR"])
+        pdfs = generate_both_order_pdfs(saved_order, output_dir=pdf_dir, store_config=store_cfg)
 
         return jsonify(
             {
@@ -853,18 +1132,19 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         ), 201
 
     def _serve_order_pdf(order_id: str, pdf_type: str):
-        full_order = get_order_by_id(order_id, db_path=app.config["DB_PATH"])
+        store_cfg, db_path, _upload_dir, pdf_dir = _get_active_store()
+        full_order = get_order_by_id(order_id, db_path=db_path)
         if full_order is None:
             return jsonify({"error": f"Order '{order_id}' not found."}), 404
 
         canonical_id = full_order["order_id"]
         filename = get_pdf_filename(canonical_id, pdf_type=pdf_type)
-        expected_pdf = os.path.join(app.config["PDF_DIR"], filename)
+        expected_pdf = os.path.join(pdf_dir, filename)
         force_regen = request.args.get("regenerate") == "1"
 
         if force_regen or not os.path.isfile(expected_pdf):
             expected_pdf = generate_order_pdf(
-                full_order, output_dir=app.config["PDF_DIR"], pdf_type=pdf_type
+                full_order, output_dir=pdf_dir, pdf_type=pdf_type, store_config=store_cfg
             )
 
         return send_file(
@@ -893,9 +1173,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/uploads/<order_id>/<filename>", methods=["GET"])
     @login_required
     def serve_local_upload(order_id: str, filename: str):
+        _store_cfg, _db_path, upload_dir, _pdf_dir = _get_active_store()
         safe_id = secure_filename(order_id)
         safe_name = secure_filename(filename)
-        file_path = os.path.join(app.config["UPLOAD_DIR"], safe_id, safe_name)
+        file_path = os.path.join(upload_dir, safe_id, safe_name)
         if not os.path.isfile(file_path):
             return jsonify({"error": "File not found."}), 404
         return send_file(file_path)

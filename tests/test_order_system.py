@@ -696,9 +696,9 @@ def test_extended_specs_stone_tables_side_engraving_and_edit_order(app_client):
     assert "2026-11-27" in html
     assert "2026-12-02" in html
 
-    # Verify workpdf excludes order/customer/dispatch/placing details while keeping all workshop specs
+    # Verify workpdf includes order_id while excluding SKU/customer/dispatch/placing details
     work_html = render_workpdf_html(workshop)
-    assert "DODEXT01" not in work_html
+    assert "DODEXT01" in work_html
     assert "DOD-EXT-01" not in work_html
     assert "Meera Patel" not in work_html
     assert "2026-12-28" not in work_html
@@ -706,6 +706,8 @@ def test_extended_specs_stone_tables_side_engraving_and_edit_order(app_client):
     assert "2026-12-02" in work_html
     assert "CAD-778" in work_html
     assert "LG612345678" in work_html
+    assert work_html.count("LG612345678") == 1
+    assert "IGI Cert No.:" not in work_html
     assert "DOD 14KT" in work_html
     assert "Center Stone" in work_html
     assert "Side Stone" in work_html
@@ -718,9 +720,12 @@ def test_extended_specs_stone_tables_side_engraving_and_edit_order(app_client):
     # Verify ourpdf contains every entered detail
     full_order = get_order_by_id("DODEXT01", db_path=db_path)
     our_html = render_ourpdf_html(full_order)
+    assert our_html.count("LG612345678") == 1
+    assert "IGI Cert No.:" not in our_html
     assert "A4 portrait" in our_html
     assert "Total Stones: 1" in our_html
-    assert "Total Carat Weight: 1.5 ct" in our_html
+    our_norm = " ".join(our_html.split())
+    assert "Total Carat Weight: 1.5 ct" in our_norm
     assert "DODEXT01" in our_html
     assert "DOD-EXT-01" in our_html
     assert "Meera Patel" in our_html
@@ -851,3 +856,347 @@ def test_extended_specs_stone_tables_side_engraving_and_edit_order(app_client):
 
     yest_filter = client.get(f"/api/orders?date_range=custom&date_from={yesterday_str}&date_to={yesterday_str}").get_json()
     assert yest_filter["count"] == 0
+
+
+def test_pdf_cad_first_no_dash_symbols_and_split_image_uploads(app_client):
+    client, _app, db_path, pdf_dir = app_client
+
+    # Verify New Order page renders separate single first-image and multi extra-images sections
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'id="mainImageInput"' in home_html
+    assert 'id="extraImageInput"' in home_html
+    assert 'id="mainImageInput" accept=".jpg,.jpeg,.png,.webp" class="hidden"' in home_html
+    assert 'id="extraImageInput" accept=".jpg,.jpeg,.png,.webp" multiple class="hidden"' in home_html
+
+    # Reject more than 1 image in main_image
+    png_bytes = _make_png_bytes()
+    bad_main_resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "DODBADMAIN1",
+            "customer_name": "Test Client",
+            "product_type": "Ring",
+            "product_sku": "SKU-BAD-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "White",
+            "size_or_closure": "US 6",
+            "main_image": [
+                (io.BytesIO(png_bytes), "m1.png"),
+                (io.BytesIO(png_bytes), "m2.png"),
+            ],
+        },
+        content_type="multipart/form-data",
+    )
+    assert bad_main_resp.status_code == 400
+    assert "only allows 1 image" in " ".join(bad_main_resp.get_json()["errors"])
+
+    # Create order with empty CAD No., empty optional fields, 1 main_image + 2 extra_images
+    ok_resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "DODSPLIT01",
+            "customer_name": "Split Image Client",
+            "product_type": "Engagement Ring",
+            "product_sku": "SKU-SPLIT-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6.5",
+            "cad_image_no": "",
+            "stone_details_json": json.dumps(
+                [
+                    {
+                        "stone_category": "Center Stone",
+                        "stone_type": "Lab Diamond",
+                        "shape": "Oval",
+                        "size_mm": "",
+                        "carat_weight": "",
+                        "color": "",
+                        "clarity": "",
+                        "igi_certificate": "",
+                        "quantity": "",
+                        "other_remark": "",
+                    }
+                ]
+            ),
+            "main_image": (io.BytesIO(png_bytes), "hero.png"),
+            "extra_images": [
+                (io.BytesIO(png_bytes), "side_a.png"),
+                (io.BytesIO(png_bytes), "side_b.png"),
+            ],
+        },
+        content_type="multipart/form-data",
+    )
+    assert ok_resp.status_code == 201
+
+    full_order = get_order_by_id("DODSPLIT01", db_path=db_path)
+    work_order = get_workshop_order_by_id("DODSPLIT01", db_path=db_path)
+    assert len(full_order["images"]) == 3
+
+    our_html = render_ourpdf_html(full_order)
+    work_html = render_workpdf_html(work_order)
+
+    # CAD No. must always appear FIRST in the main table and leave blank space (no em-dash)
+    assert work_html.index("CAD No.:") < work_html.index("Order No.:") < work_html.index("Item:")
+    assert "DODSPLIT01" in work_html
+    assert our_html.index("CAD Image No.:") < our_html.index("Order No. :")
+    for html in (work_html, our_html):
+        assert ">—<" not in html
+        assert "Total Stones: —" not in html
+        assert "Total Carat Weight: —" not in html
+    assert '<td class="col-label">CAD No.:</td>\n        <td class="col-value"></td>' in work_html
+    assert '<td class="col-label">CAD Image No.:</td>\n        <td class="col-value"></td>' in our_html
+
+    # Main image is hero.png; extra images are side_a.png and side_b.png in Additional Images section
+    assert "main_01_hero.png" in work_html
+    assert "Additional Images (2)" in work_html
+    assert "extra_01_side_a.png" in work_html
+    assert "extra_02_side_b.png" in work_html
+    assert os.path.isfile(os.path.join(pdf_dir, "DODSPLIT01_workpdf.pdf"))
+    assert os.path.isfile(os.path.join(pdf_dir, "DODSPLIT01_ourpdf.pdf"))
+
+    # Also test uploading ONLY extra_images without main_image keeps main image box empty
+    extra_only_resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "DODEXTONLY1",
+            "customer_name": "Extra Only Client",
+            "product_type": "Ring",
+            "product_sku": "SKU-EO-1",
+            "quantity": "1",
+            "metal_option": "18K Solid Gold",
+            "metal_tone": "White",
+            "size_or_closure": "US 7",
+            "extra_images": [(io.BytesIO(png_bytes), "only_extra.png")],
+        },
+        content_type="multipart/form-data",
+    )
+    assert extra_only_resp.status_code == 201
+    eo_work_html = render_workpdf_html(get_workshop_order_by_id("DODEXTONLY1", db_path=db_path))
+    assert "No Reference Image" in eo_work_html
+    assert "Additional Images (1)" in eo_work_html
+    assert "extra_01_only_extra.png" in eo_work_html
+
+
+def test_moren_studio_switch_isolation_theme_sidebar_and_field_validation(app_client, monkeypatch):
+    client, app, dod_db_path, dod_pdf_dir = app_client
+    moren_db_path = app.config["MOREN_DB_PATH"]
+    moren_pdf_dir = app.config["MOREN_PDF_DIR"]
+
+    # 1. Verify collapsible sidebar, store switcher, and number-input spinner/scroll removal
+    dod_home = client.get("/").get_data(as_text=True)
+    assert 'id="sidebarToggleBtn"' in dod_home
+    assert 'id="appSidebar"' in dod_home
+    assert 'action="/switch-store"' in dod_home
+    assert 'class="theme-dod"' in dod_home
+    assert "DOD 925S" in dod_home
+
+    css_text = client.get("/static/css/styles.css").get_data(as_text=True)
+    assert "appearance: textfield" in css_text
+    assert "-webkit-inner-spin-button" in css_text
+    assert "body.theme-moren" in css_text
+    assert ".orders-layout" in css_text
+
+    shell_js = client.get("/static/js/app_shell.js").get_data(as_text=True)
+    assert 'target.type === "number"' in shell_js
+
+    # 2. Verify field validation rejects invalid email, phone, date, quantity, stone qty, and IGI
+    bad_fields_resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "BADFLD01",
+            "customer_name": "A",
+            "mobile_number": "not-a-phone",
+            "email": "bad-email",
+            "dispatch_date": "2026-99-99",
+            "product_type": "Ring",
+            "product_sku": "SKU-BAD",
+            "quantity": "0",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "White",
+            "size_or_closure": "US 6",
+            "stone_details_json": json.dumps(
+                [{"stone_type": "Lab Diamond", "quantity": "abc", "igi_certificate": "!!"}]
+            ),
+        },
+        content_type="multipart/form-data",
+    )
+    assert bad_fields_resp.status_code == 400
+    bad_errs = " ".join(bad_fields_resp.get_json()["errors"])
+    assert "Customer Name" in bad_errs
+    assert "Mobile Number" in bad_errs
+    assert "Email Address" in bad_errs
+    assert "Dispatch Date" in bad_errs
+    assert "Quantity" in bad_errs
+    assert "IGI Certificate" in bad_errs
+
+    # 3. Create an order in Dad Of Diamond with ID SHARED01
+    r_dod = client.post(
+        "/api/orders",
+        data={
+            "order_id": "SHARED01",
+            "customer_name": "DOD Client",
+            "product_type": "Ring",
+            "product_sku": "DOD-SKU-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6",
+        },
+        content_type="multipart/form-data",
+    )
+    assert r_dod.status_code == 201
+    assert order_exists("SHARED01", db_path=dod_db_path) is True
+    assert order_exists("SHARED01", db_path=moren_db_path) is False
+
+    # 4. Switch to Moren Studio and verify B&W theme + isolated DB/PDFs/Drive folder
+    sw_resp = client.post(
+        "/switch-store",
+        data={"store": "moren", "next": "/"},
+        follow_redirects=True,
+    )
+    assert sw_resp.status_code == 200
+    moren_home = sw_resp.get_data(as_text=True)
+    assert 'class="theme-moren"' in moren_home
+    assert "Moren Studio" in moren_home
+    assert "MOREN 925S" in moren_home
+
+    # DOD order SHARED01 must NOT appear in Moren Studio
+    assert client.get("/api/orders").get_json()["count"] == 0
+    assert client.get("/api/check-order-id/SHARED01").get_json()["available"] is True
+
+    # Track Drive folder target when uploading media in Moren Studio
+    monkeypatch.setattr("app.get_drive_status", lambda: {"configured": True, "mode": "oauth2"})
+    drive_calls = []
+
+    def fake_moren_drive(order_id, entries, **kwargs):
+        drive_calls.append({"order_id": order_id, "kwargs": kwargs})
+        return [
+            {
+                "media_type": e["media_type"],
+                "local_temp_path": e["local_temp_path"],
+                "drive_file_id": "m_drv_1",
+                "drive_view_link": "https://drive.google.com/file/d/m_drv_1/view",
+            }
+            for e in entries
+        ]
+
+    monkeypatch.setattr("app.upload_order_media", fake_moren_drive)
+
+    r_moren = client.post(
+        "/api/orders",
+        data={
+            "order_id": "SHARED01",
+            "customer_name": "Moren Client",
+            "product_type": "Ring",
+            "product_sku": "MS-SKU-9",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "White",
+            "size_or_closure": "US 7",
+            "main_image": (io.BytesIO(_make_png_bytes((0, 0, 0))), "bw.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert r_moren.status_code == 201
+    assert len(drive_calls) == 1
+    assert drive_calls[0]["kwargs"].get("root_folder_name") == "Moren_Studio_Order_Media"
+
+    # Both stores now have their own separate SHARED01
+    moren_orders = client.get("/api/orders").get_json()
+    assert moren_orders["count"] == 1
+    assert moren_orders["orders"][0]["customer_name"] == "Moren Client"
+    assert moren_orders["orders"][0]["side_engraving"] == "MOREN 14KT"
+    assert os.path.isfile(os.path.join(moren_pdf_dir, "SHARED01_workpdf.pdf"))
+    assert os.path.isfile(os.path.join(dod_pdf_dir, "SHARED01_workpdf.pdf"))
+
+    # Moren PDF uses Moren Studio branding and Black & White theme (#111111, not #3F070C)
+    moren_order = get_order_by_id("SHARED01", db_path=moren_db_path)
+    moren_store_cfg = {"name": "Moren Studio", "pdf_primary": "#111111", "pdf_tint": "#f3f4f6"}
+    moren_work_html = render_workpdf_html(moren_order, store_config=moren_store_cfg)
+    assert "Moren Studio" in moren_work_html
+    assert "#111111" in moren_work_html
+    assert "#3F070C" not in moren_work_html
+
+    # Switch back to Dad Of Diamond and confirm Moren Client is invisible there
+    client.post("/switch-store", data={"store": "dod", "next": "/orders"})
+    dod_orders = client.get("/api/orders").get_json()
+    assert dod_orders["count"] == 1
+    assert dod_orders["orders"][0]["customer_name"] == "DOD Client"
+
+
+def test_factory_name_and_person_name_pdf_and_order_history_edit(app_client):
+    client, _app, db_path, pdf_dir = app_client
+
+    # Order entry page should NOT have factory_name / person_name inputs
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'name="factory_name"' not in home_html
+    assert 'name="person_name"' not in home_html
+
+    # Orders JS should provide Edit button and factory_name / person_name inputs
+    orders_js = client.get("/static/js/orders_history.js").get_data(as_text=True)
+    assert "edit-order-row-btn" in orders_js
+    assert "edit_factory_name" in orders_js
+    assert "edit_person_name" in orders_js
+
+    # Create order without factory_name or person_name
+    resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "DODFAC01",
+            "customer_name": "Factory Test Client",
+            "product_type": "Ring",
+            "product_sku": "SKU-FAC-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6.5",
+            "cad_image_no": "CAD-500",
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+
+    orders_html = client.get("/orders").get_data(as_text=True)
+    assert "edit-order-row-btn" in orders_html
+
+    full_initial = get_order_by_id("DODFAC01", db_path=db_path)
+    work_initial = render_workpdf_html(get_workshop_order_by_id("DODFAC01", db_path=db_path))
+    our_initial = render_ourpdf_html(full_initial)
+
+    # Factory Name and Person Name always appear right below CAD No. and are blank when empty
+    assert work_initial.index("CAD No.:") < work_initial.index("Factory Name:") < work_initial.index("Person Name:") < work_initial.index("Order No.:")
+    assert our_initial.index("CAD Image No.:") < our_initial.index("Factory Name:") < our_initial.index("Person Name:") < our_initial.index("Order No. :")
+    assert ">—<" not in work_initial
+    assert ">—<" not in our_initial
+
+    # Edit in Order History to add factory_name and person_name
+    edit_resp = client.put(
+        "/api/orders/DODFAC01",
+        data={
+            "customer_name": "Factory Test Client",
+            "product_type": "Ring",
+            "product_sku": "SKU-FAC-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6.5",
+            "cad_image_no": "CAD-500",
+            "factory_name": "Royal Casting Works",
+            "person_name": "Ramesh Karigar",
+        },
+        content_type="multipart/form-data",
+    )
+    assert edit_resp.status_code == 200
+    updated = edit_resp.get_json()["order"]
+    assert updated["factory_name"] == "Royal Casting Works"
+    assert updated["person_name"] == "Ramesh Karigar"
+
+    work_updated = render_workpdf_html(get_workshop_order_by_id("DODFAC01", db_path=db_path))
+    our_updated = render_ourpdf_html(get_order_by_id("DODFAC01", db_path=db_path))
+    for html in (work_updated, our_updated):
+        assert "Royal Casting Works" in html
+        assert "Ramesh Karigar" in html
+    assert os.path.isfile(os.path.join(pdf_dir, "DODFAC01_workpdf.pdf"))
+    assert os.path.isfile(os.path.join(pdf_dir, "DODFAC01_ourpdf.pdf"))

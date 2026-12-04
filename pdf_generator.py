@@ -18,7 +18,7 @@ TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
 DEFAULT_PDF_DIR = os.path.join(BASE_DIR, "generated_pdfs")
 
 
-def make_qr_data_uri(url: str) -> str:
+def make_qr_data_uri(url: str, fill_color: str = "#3F070C") -> str:
     """Generate a crisp PNG data URI QR code for a video or reference URL."""
     qr = qrcode.QRCode(
         version=None,
@@ -28,7 +28,7 @@ def make_qr_data_uri(url: str) -> str:
     )
     qr.add_data(url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="#3F070C", back_color="#FFFFFF")
+    img = qr.make_image(fill_color=fill_color, back_color="#FFFFFF")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -75,23 +75,46 @@ def _compute_stone_totals(stones: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def build_workshop_context(workshop_order: dict[str, Any]) -> dict[str, Any]:
+def build_workshop_context(
+    workshop_order: dict[str, Any],
+    store_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build sanitized template context strictly free of customer PII."""
+    effective_store = store_config or {}
+    brand_name = str(effective_store.get("name") or "Dad Of Diamond")
+    theme_color = str(effective_store.get("pdf_primary") or "#3F070C")
+    theme_tint = str(effective_store.get("pdf_tint") or "#fdf6f6")
     item = workshop_order.get("item") or {}
+    raw_images = workshop_order.get("images", [])
+    has_explicit_slots = any(
+        os.path.basename(img.get("local_temp_path") or "").startswith(("main_", "extra_"))
+        for img in raw_images
+    )
+    main_image: dict[str, Any] | None = None
+    extra_images: list[dict[str, Any]] = []
     images_ctx: list[dict[str, Any]] = []
-    for idx, img in enumerate(workshop_order.get("images", []), start=1):
+    for idx, img in enumerate(raw_images, start=1):
         local_path = img.get("local_temp_path") or ""
         data_uri = file_to_data_uri(local_path)
         drive_link = img.get("drive_view_link") or ""
         if data_uri or drive_link:
-            images_ctx.append(
-                {
-                    "index": idx,
-                    "filename": os.path.basename(local_path) if local_path else f"Image {idx}",
-                    "src": data_uri or drive_link,
-                    "drive_view_link": drive_link,
-                }
-            )
+            filename = os.path.basename(local_path) if local_path else f"Image {idx}"
+            item_ctx = {
+                "index": idx,
+                "filename": filename,
+                "src": data_uri or drive_link,
+                "drive_view_link": drive_link,
+            }
+            images_ctx.append(item_ctx)
+            if has_explicit_slots:
+                if filename.startswith("main_") and main_image is None:
+                    main_image = item_ctx
+                else:
+                    extra_images.append(item_ctx)
+
+    if not has_explicit_slots:
+        main_image = images_ctx[0] if images_ctx else None
+        extra_images = images_ctx[1:]
 
     videos_ctx: list[dict[str, Any]] = []
     for idx, vid in enumerate(workshop_order.get("videos", []), start=1):
@@ -104,7 +127,7 @@ def build_workshop_context(workshop_order: dict[str, Any]) -> dict[str, Any]:
                 "filename": os.path.basename(local_path) if local_path else f"Video {idx}",
                 "drive_view_link": drive_link,
                 "is_drive_link": bool(drive_link),
-                "qr_data_uri": make_qr_data_uri(qr_target) if qr_target else None,
+                "qr_data_uri": make_qr_data_uri(qr_target, fill_color=theme_color) if qr_target else None,
             }
         )
 
@@ -120,7 +143,9 @@ def build_workshop_context(workshop_order: dict[str, Any]) -> dict[str, Any]:
     ]
 
     return {
-        "brand_name": "Dad Of Diamond",
+        "brand_name": brand_name,
+        "theme_color": theme_color,
+        "theme_tint": theme_tint,
         "order_id": workshop_order.get("order_id", ""),
         "product_sku": workshop_order.get("product_sku", "") or item.get("product_sku", ""),
         "customer_name": workshop_order.get("customer_name", ""),
@@ -130,6 +155,8 @@ def build_workshop_context(workshop_order: dict[str, Any]) -> dict[str, Any]:
         "dispatch_date": workshop_order.get("dispatch_date", ""),
         "order_placing_date": workshop_order.get("order_placing_date", "") or "",
         "factory_receiving_date": workshop_order.get("factory_receiving_date", "") or "",
+        "factory_name": workshop_order.get("factory_name") or "",
+        "person_name": workshop_order.get("person_name") or "",
         "product_type": item.get("product_type", ""),
         "quantity": item.get("quantity", 1),
         "metal_option": item.get("metal_option", ""),
@@ -149,11 +176,17 @@ def build_workshop_context(workshop_order: dict[str, Any]) -> dict[str, Any]:
         "side_totals": _compute_stone_totals(side_stones),
         "igi_certificates": igi_certificates,
         "images": images_ctx,
+        "main_image": main_image,
+        "extra_images": extra_images,
         "videos": videos_ctx,
     }
 
 
-def render_workshop_html(workshop_order: dict[str, Any], pdf_type: str = "our") -> str:
+def render_workshop_html(
+    workshop_order: dict[str, Any],
+    pdf_type: str = "our",
+    store_config: dict[str, Any] | None = None,
+) -> str:
     """Render either the full 'our' PDF HTML or the workshop-only 'work' PDF HTML."""
     env = Environment(
         loader=FileSystemLoader(TEMPLATES_DIR),
@@ -161,18 +194,24 @@ def render_workshop_html(workshop_order: dict[str, Any], pdf_type: str = "our") 
     )
     template_name = "workpdf_template.html" if pdf_type == "work" else "pdf_template.html"
     template = env.get_template(template_name)
-    context = build_workshop_context(workshop_order)
+    context = build_workshop_context(workshop_order, store_config=store_config)
     return template.render(**context)
 
 
-def render_workpdf_html(workshop_order: dict[str, Any]) -> str:
+def render_workpdf_html(
+    workshop_order: dict[str, Any],
+    store_config: dict[str, Any] | None = None,
+) -> str:
     """Render the workshop-only 'workpdf' HTML string."""
-    return render_workshop_html(workshop_order, pdf_type="work")
+    return render_workshop_html(workshop_order, pdf_type="work", store_config=store_config)
 
 
-def render_ourpdf_html(full_order: dict[str, Any]) -> str:
+def render_ourpdf_html(
+    full_order: dict[str, Any],
+    store_config: dict[str, Any] | None = None,
+) -> str:
     """Render the full internal 'ourpdf' HTML string with every entered detail."""
-    return render_workshop_html(full_order, pdf_type="our")
+    return render_workshop_html(full_order, pdf_type="our", store_config=store_config)
 
 
 def _launch_chromium(playwright: Any):
@@ -204,13 +243,14 @@ def generate_order_pdf(
     workshop_order: dict[str, Any],
     output_dir: str | None = None,
     pdf_type: str = "work",
+    store_config: dict[str, Any] | None = None,
 ) -> str:
     """Render order to an A4 PDF file ('work' or 'our') in output_dir and return the file path."""
     target_dir = output_dir or os.environ.get("DOD_PDF_DIR", DEFAULT_PDF_DIR)
     os.makedirs(target_dir, exist_ok=True)
     pdf_path = os.path.join(target_dir, get_pdf_filename(workshop_order["order_id"], pdf_type=pdf_type))
 
-    html_content = render_workshop_html(workshop_order, pdf_type=pdf_type)
+    html_content = render_workshop_html(workshop_order, pdf_type=pdf_type, store_config=store_config)
 
     with sync_playwright() as p:
         browser = _launch_chromium(p)
@@ -232,6 +272,7 @@ def generate_order_pdf(
 def generate_both_order_pdfs(
     order_data: dict[str, Any],
     output_dir: str | None = None,
+    store_config: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Generate both workpdf and ourpdf for an order in one browser session."""
     target_dir = output_dir or os.environ.get("DOD_PDF_DIR", DEFAULT_PDF_DIR)
@@ -240,8 +281,8 @@ def generate_both_order_pdfs(
     workpdf_path = os.path.join(target_dir, get_pdf_filename(order_data["order_id"], pdf_type="work"))
     ourpdf_path = os.path.join(target_dir, get_pdf_filename(order_data["order_id"], pdf_type="our"))
 
-    work_html = render_workpdf_html(order_data)
-    our_html = render_ourpdf_html(order_data)
+    work_html = render_workpdf_html(order_data, store_config=store_config)
+    our_html = render_ourpdf_html(order_data, store_config=store_config)
 
     with sync_playwright() as p:
         browser = _launch_chromium(p)

@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dad Of Diamond — Admin User Management</title>
+  <title>{{ active_store.name }} — Admin User Management</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
   <style>
     .flash-list {
@@ -49,25 +49,11 @@
   </style>
 </head>
 
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a href="{{ url_for('index') }}" class="brand">
-        <div class="brand-mark">DOD</div>
-        <div>
-          <div class="brand-title">Dad Of Diamond</div>
-          <div class="brand-sub">Admin User Management</div>
-        </div>
-      </a>
-      <nav class="nav-links">
-        <a href="{{ url_for('index') }}" class="nav-link">New Order</a>
-        <a href="{{ url_for('orders_page') }}" class="nav-link">Orders History</a>
-        <a href="{{ url_for('admin_users') }}" class="nav-link active">Add Users</a>
-        <a href="{{ url_for('logout') }}" class="nav-link">Logout ({{ current_user }})</a>
-      </nav>
-    </div>
-  </header>
+<body class="{{ active_store.theme_class }}">
+  {% set active_page = 'admin_users' %}
+  {% include '_nav_shell.html' %}
 
+  <div class="app-main">
   <main class="container">
     <div class="page-header">
       <div>
@@ -135,8 +121,8 @@
                 <td>{{ u.created_at }}</td>
                 <td>
                   <form method="POST" action="{{ url_for('admin_edit_user', user_id=u.id) }}" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                    <input type="text" name="username" value="{{ u.username }}" minlength="3" required style="width:130px;padding:6px 8px;" aria-label="Username for {{ u.username }}" />
-                    <input type="password" id="edit_pw_{{ u.id }}" name="password" minlength="6" placeholder="New password (optional)" style="width:165px;padding:6px 8px;" aria-label="New password for {{ u.username }}" />
+                    <input type="text" name="username" value="{{ u.username }}" minlength="3" required style="width:130px;max-width:100%;padding:6px 8px;" aria-label="Username for {{ u.username }}" />
+                    <input type="password" id="edit_pw_{{ u.id }}" name="password" minlength="6" placeholder="New password (optional)" style="width:165px;max-width:100%;padding:6px 8px;" aria-label="New password for {{ u.username }}" />
                     <button type="button" class="btn btn-outline toggle-pw-btn" data-target="edit_pw_{{ u.id }}" style="padding:6px 10px;">Show</button>
                     <button type="submit" class="btn btn-primary" style="padding:6px 12px;">Save</button>
                   </form>
@@ -157,6 +143,8 @@
       </div>
     </section>
   </main>
+  </div>
+  <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
   <script>
     (function () {
       document.addEventListener("click", (e) => {

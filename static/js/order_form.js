@@ -39,10 +39,15 @@
   const stonesContainer = document.getElementById("stonesContainer");
   const noStonesHint = document.getElementById("noStonesHint");
 
-  const imageDropzone = document.getElementById("imageDropzone");
-  const imageInput = document.getElementById("imageInput");
-  const imageCountText = document.getElementById("imageCountText");
-  const imagePreviewGrid = document.getElementById("imagePreviewGrid");
+  const mainImageDropzone = document.getElementById("mainImageDropzone");
+  const mainImageInput = document.getElementById("mainImageInput");
+  const mainImageCountText = document.getElementById("mainImageCountText");
+  const mainImagePreviewGrid = document.getElementById("mainImagePreviewGrid");
+
+  const extraImageDropzone = document.getElementById("extraImageDropzone");
+  const extraImageInput = document.getElementById("extraImageInput");
+  const extraImageCountText = document.getElementById("extraImageCountText");
+  const extraImagePreviewGrid = document.getElementById("extraImagePreviewGrid");
 
   const videoDropzone = document.getElementById("videoDropzone");
   const videoInput = document.getElementById("videoInput");
@@ -52,7 +57,9 @@
   const submitBtn = document.getElementById("submitBtn");
   const resetFormBtn = document.getElementById("resetFormBtn");
 
-  let selectedImages = [];
+  const maxExtraImages = Math.max(0, (config.maxImages || 10) - 1);
+  let selectedMainImage = null;
+  let selectedExtraImages = [];
   let selectedVideos = [];
   let orderIdAvailable = false;
   let orderIdTimer = null;
@@ -140,13 +147,14 @@
     syncSizeClosureValue();
   }
 
-  const SIDE_ENGRAVING_MAP = {
+  const SIDE_ENGRAVING_MAP = config.sideEngravingMap || {
     "925 Sterling Silver": "DOD 925S",
     "10K Solid Gold": "DOD 10KT",
     "14K Solid Gold": "DOD 14KT",
     "18K Solid Gold": "DOD 18KT",
     "950 Platinum": "DOD 950P"
   };
+  const ENGRAVING_PREFIX = config.engravingPrefix || "DOD";
 
   function syncMetalOptionValue() {
     const selected = metalOptionSelect.value;
@@ -164,7 +172,7 @@
     }
     const sideEngravingInput = document.getElementById("side_engraving");
     if (sideEngravingInput) {
-      sideEngravingInput.value = SIDE_ENGRAVING_MAP[selected] || "DOD";
+      sideEngravingInput.value = SIDE_ENGRAVING_MAP[selected] || ENGRAVING_PREFIX;
     }
   }
 
@@ -563,39 +571,57 @@
     return idx >= 0 ? filename.slice(idx + 1).toLowerCase() : "";
   }
 
-  function renderImagePreviews() {
-    imageCountText.textContent = `${selectedImages.length} / ${config.maxImages} images selected`;
-    imagePreviewGrid.innerHTML = "";
-    selectedImages.forEach((file, idx) => {
-      const card = document.createElement("div");
-      card.className = "preview-item";
+  function createImagePreviewCard(file, onRemove) {
+    const card = document.createElement("div");
+    card.className = "preview-item";
 
-      const img = document.createElement("img");
-      img.alt = file.name;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+    const img = document.createElement("img");
+    img.alt = file.name;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
 
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.className = "remove-chip";
-      removeBtn.textContent = "×";
-      removeBtn.title = "Remove image";
-      removeBtn.addEventListener("click", () => {
-        selectedImages.splice(idx, 1);
-        renderImagePreviews();
-      });
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "remove-chip";
+    removeBtn.textContent = "×";
+    removeBtn.title = "Remove image";
+    removeBtn.addEventListener("click", onRemove);
 
-      const nameEl = document.createElement("div");
-      nameEl.className = "preview-name";
-      nameEl.textContent = file.name;
+    const nameEl = document.createElement("div");
+    nameEl.className = "preview-name";
+    nameEl.textContent = file.name;
 
-      card.appendChild(img);
-      card.appendChild(removeBtn);
-      card.appendChild(nameEl);
-      imagePreviewGrid.appendChild(card);
+    card.appendChild(img);
+    card.appendChild(removeBtn);
+    card.appendChild(nameEl);
+    return card;
+  }
+
+  function renderMainImagePreview() {
+    mainImageCountText.textContent = `${selectedMainImage ? 1 : 0} / 1 image selected`;
+    mainImagePreviewGrid.innerHTML = "";
+    if (!selectedMainImage) return;
+    mainImagePreviewGrid.appendChild(
+      createImagePreviewCard(selectedMainImage, () => {
+        selectedMainImage = null;
+        renderMainImagePreview();
+      })
+    );
+  }
+
+  function renderExtraImagePreviews() {
+    extraImageCountText.textContent = `${selectedExtraImages.length} / ${maxExtraImages} extra images selected`;
+    extraImagePreviewGrid.innerHTML = "";
+    selectedExtraImages.forEach((file, idx) => {
+      extraImagePreviewGrid.appendChild(
+        createImagePreviewCard(file, () => {
+          selectedExtraImages.splice(idx, 1);
+          renderExtraImagePreviews();
+        })
+      );
     });
   }
 
@@ -618,7 +644,30 @@
     });
   }
 
-  function handleIncomingImages(fileList) {
+  function handleIncomingMainImage(fileList) {
+    if (!fileList || !fileList.length) return;
+    if (selectedMainImage) {
+      showAlert(
+        "error",
+        "Only 1 image is allowed in the First Image section. Remove the current image first or add more in Extra Images."
+      );
+      return;
+    }
+    if (fileList.length > 1) {
+      showAlert("error", "First Image only allows 1 image to be inserted.");
+      return;
+    }
+    const file = fileList[0];
+    const ext = getExtension(file.name);
+    if (!IMAGE_EXTS.has(ext)) {
+      showAlert("error", `"${file.name}" is not a supported image (.jpg, .jpeg, .png, .webp).`);
+      return;
+    }
+    selectedMainImage = file;
+    renderMainImagePreview();
+  }
+
+  function handleIncomingExtraImages(fileList) {
     const errors = [];
     for (const file of fileList) {
       const ext = getExtension(file.name);
@@ -626,16 +675,16 @@
         errors.push(`"${file.name}" is not a supported image (.jpg, .jpeg, .png, .webp).`);
         continue;
       }
-      if (selectedImages.length >= config.maxImages) {
-        errors.push(`Maximum ${config.maxImages} images allowed.`);
+      if (selectedExtraImages.length >= maxExtraImages) {
+        errors.push(`Maximum ${maxExtraImages} extra images allowed.`);
         break;
       }
-      selectedImages.push(file);
+      selectedExtraImages.push(file);
     }
     if (errors.length) {
       showAlert("error", errors.join("<br />"));
     }
-    renderImagePreviews();
+    renderExtraImagePreviews();
   }
 
   function handleIncomingVideos(fileList) {
@@ -693,7 +742,8 @@
     });
   }
 
-  wireDropzone(imageDropzone, imageInput, handleIncomingImages);
+  wireDropzone(mainImageDropzone, mainImageInput, handleIncomingMainImage);
+  wireDropzone(extraImageDropzone, extraImageInput, handleIncomingExtraImages);
   wireDropzone(videoDropzone, videoInput, handleIncomingVideos);
 
   // --- Form Submission & Instant PDF Download ---
@@ -706,38 +756,269 @@
     link.remove();
   }
 
+  // --- Field Validation ("Authentication" of every input field) ---
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const IGI_RE = /^[A-Za-z0-9\- ]{3,40}$/;
+
+  function setFieldError(inputEl, message) {
+    if (!inputEl) return;
+    inputEl.classList.add("input-invalid");
+    const container = inputEl.closest(".field") || inputEl.parentElement;
+    if (!container) return;
+    let errEl = container.querySelector(`.field-error-msg[data-for="${inputEl.id || inputEl.className}"]`);
+    if (!errEl) {
+      errEl = document.createElement("span");
+      errEl.className = "field-error-msg";
+      errEl.dataset.for = inputEl.id || inputEl.className;
+      container.appendChild(errEl);
+    }
+    errEl.textContent = message;
+  }
+
+  function clearFieldError(inputEl) {
+    if (!inputEl) return;
+    inputEl.classList.remove("input-invalid");
+    const container = inputEl.closest(".field") || inputEl.parentElement;
+    if (!container) return;
+    const errEl = container.querySelector(`.field-error-msg[data-for="${inputEl.id || inputEl.className}"]`);
+    if (errEl) errEl.remove();
+  }
+
+  function clearAllFieldErrors() {
+    form.querySelectorAll(".input-invalid").forEach((el) => el.classList.remove("input-invalid"));
+    form.querySelectorAll(".field-error-msg").forEach((el) => el.remove());
+  }
+
+  function isValidIsoDate(val) {
+    if (!DATE_RE.test(val)) return false;
+    const d = new Date(`${val}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return false;
+    const year = d.getUTCFullYear();
+    return year >= 1900 && year <= 2100 && d.toISOString().slice(0, 10) === val;
+  }
+
+  function validateSingleField(el) {
+    if (!el || !el.id) return "";
+    const val = (el.value || "").trim();
+    clearFieldError(el);
+
+    switch (el.id) {
+      case "order_id":
+        if (!/^[A-Za-z0-9]{1,15}$/.test(val)) {
+          const msg = "Order ID is required (alphanumeric, max 15 chars).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "dispatch_date":
+      case "order_placing_date":
+      case "factory_receiving_date":
+        if (val && !isValidIsoDate(val)) {
+          const msg = "Enter a valid date (YYYY-MM-DD).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "customer_name":
+        if (val.length < 2 || val.length > 120) {
+          const msg = "Customer Name is required (2–120 characters).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "mobile_number":
+        if (val) {
+          const digits = val.replace(/\D/g, "");
+          if (!PHONE_RE.test(val) || digits.length < 7) {
+            const msg = "Enter a valid phone number (7–20 digits).";
+            setFieldError(el, msg);
+            return msg;
+          }
+        }
+        return "";
+      case "email":
+        if (val && !EMAIL_RE.test(val)) {
+          const msg = "Enter a valid email address.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "living_address":
+        if (val.length > 300) {
+          const msg = "Address must be at most 300 characters.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "product_sku":
+        if (!val || val.length > 60) {
+          const msg = "Product SKU is required (max 60 characters).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "quantity": {
+        if (!/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 10000) {
+          const msg = "Quantity must be a whole number between 1 and 10,000.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      }
+      case "custom_metal_option":
+        if (metalOptionSelect.value === "Custom Metal" && (!val || val.length > 80)) {
+          const msg = "Specify custom metal (max 80 characters).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "cad_image_no":
+        if (val.length > 60) {
+          const msg = "CAD Image No. must be at most 60 characters.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "custom_size_closure":
+        if (
+          (sizeClosureSelect.value === "Custom" || sizeClosureSelect.value === "Custom Bail") &&
+          (!val || val.length > 80)
+        ) {
+          const msg = "Specify custom size / closure (max 80 characters).";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "engraving":
+        if (val.length > 120) {
+          const msg = "Center Engraving must be at most 120 characters.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      case "special_requirements":
+        if (val.length > 2000) {
+          const msg = "Special Requirements must be at most 2000 characters.";
+          setFieldError(el, msg);
+          return msg;
+        }
+        return "";
+      default:
+        return "";
+    }
+  }
+
+  function validateAllFormFields() {
+    const errors = [];
+    const fieldIds = [
+      "order_id",
+      "dispatch_date",
+      "order_placing_date",
+      "factory_receiving_date",
+      "customer_name",
+      "mobile_number",
+      "email",
+      "living_address",
+      "product_sku",
+      "quantity",
+      "custom_metal_option",
+      "cad_image_no",
+      "custom_size_closure",
+      "engraving",
+      "special_requirements"
+    ];
+    fieldIds.forEach((id) => {
+      const msg = validateSingleField(document.getElementById(id));
+      if (msg) errors.push(msg);
+    });
+
+    if (!productTypeSelect.value.trim()) errors.push("Product Type is required.");
+    if (!document.getElementById("metal_tone").value.trim()) errors.push("Metal Tone is required.");
+    if (!hiddenSizeInput.value.trim()) errors.push("Size / Closure is required.");
+
+    const stoneRows = stonesContainer.querySelectorAll(".stone-row");
+    stoneRows.forEach((row, idx) => {
+      const n = idx + 1;
+      const shapeSel = row.querySelector(".stone-shape");
+      const customShape = row.querySelector(".stone-shape-custom");
+      const qtyInput = row.querySelector(".stone-qty");
+      const caratInput = row.querySelector(".stone-carat");
+      const igiInput = row.querySelector(".stone-igi");
+
+      clearFieldError(customShape);
+      clearFieldError(qtyInput);
+      clearFieldError(caratInput);
+      clearFieldError(igiInput);
+
+      if (shapeSel.value === "Custom shape" && !customShape.value.trim()) {
+        const m = `Stone #${n}: Please specify custom shape.`;
+        setFieldError(customShape, m);
+        errors.push(m);
+      }
+      const qtyVal = qtyInput.value.trim();
+      if (qtyVal && (!/^\d+$/.test(qtyVal) || Number(qtyVal) < 1)) {
+        const m = `Stone #${n}: Quantity must be a positive whole number.`;
+        setFieldError(qtyInput, m);
+        errors.push(m);
+      }
+      const caratVal = caratInput.value.trim();
+      if (caratVal) {
+        const cm = caratVal.match(/\d+(?:\.\d+)?/);
+        if (!cm || parseFloat(cm[0]) <= 0) {
+          const m = `Stone #${n}: Carat Weight must include a positive number.`;
+          setFieldError(caratInput, m);
+          errors.push(m);
+        }
+      }
+      const igiVal = igiInput.value.trim();
+      if (igiVal && !IGI_RE.test(igiVal)) {
+        const m = `Stone #${n}: IGI Cert No. must be 3–40 alphanumeric/hyphen characters.`;
+        setFieldError(igiInput, m);
+        errors.push(m);
+      }
+    });
+
+    return errors;
+  }
+
+  form.addEventListener("blur", (e) => {
+    if (e.target && e.target.id) {
+      validateSingleField(e.target);
+    }
+  }, true);
+
+  form.addEventListener("keydown", (e) => {
+    if (e.target && e.target.tagName === "INPUT" && e.target.type === "number") {
+      if (["e", "E", "+", "-", "."].includes(e.key)) {
+        e.preventDefault();
+      }
+    }
+  });
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     hideAlert();
     syncMetalOptionValue();
     syncSizeClosureValue();
 
-    if (metalOptionSelect.value === "Custom Metal" && !customMetalInput.value.trim()) {
-      showAlert("error", "Please specify the custom metal.");
-      customMetalInput.focus();
+    const validationErrors = validateAllFormFields();
+    if (validationErrors.length) {
+      showAlert("error", validationErrors.join("<br />"));
+      const firstBad = form.querySelector(".input-invalid");
+      if (firstBad) firstBad.focus();
       return;
     }
 
     const orderId = orderIdInput.value.trim();
-    if (!/^[A-Za-z0-9]{1,15}$/.test(orderId)) {
-      showAlert("error", "Please enter a valid alphanumeric Order ID (max 15 characters).");
-      orderIdInput.focus();
-      return;
-    }
-
-    if (!document.getElementById("customer_name").value.trim()) {
-      showAlert("error", "Customer Name is required.");
-      return;
-    }
-
-    if (!document.getElementById("product_sku").value.trim()) {
-      showAlert("error", "Product SKU is required.");
-      return;
-    }
 
     const formData = new FormData(form);
     formData.set("stone_details_json", JSON.stringify(collectStones()));
-    selectedImages.forEach((file) => formData.append("images", file));
+    if (selectedMainImage) {
+      formData.append("main_image", selectedMainImage);
+    }
+    selectedExtraImages.forEach((file) => formData.append("extra_images", file));
     selectedVideos.forEach((file) => formData.append("videos", file));
 
     submitBtn.disabled = true;
@@ -800,10 +1081,13 @@
 
   resetFormBtn.addEventListener("click", () => {
     form.reset();
-    selectedImages = [];
+    selectedMainImage = null;
+    selectedExtraImages = [];
     selectedVideos = [];
     stonesContainer.innerHTML = "";
-    renderImagePreviews();
+    clearAllFieldErrors();
+    renderMainImagePreview();
+    renderExtraImagePreviews();
     renderVideoList();
     updateStoneRowNumbers();
     syncMetalOptionValue();

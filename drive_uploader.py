@@ -230,7 +230,12 @@ def upload_order_media(
         return []
 
     drive_service = service or get_drive_service()
-    effective_root_id = root_folder_id or os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
+    if root_folder_id:
+        effective_root_id = root_folder_id
+    elif root_folder_name:
+        effective_root_id = None
+    else:
+        effective_root_id = os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
     effective_root_name = root_folder_name or os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_NAME", "DOD_Order_Media")
 
     if not effective_root_id:

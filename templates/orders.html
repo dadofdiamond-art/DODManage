@@ -4,36 +4,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dad Of Diamond — Orders History</title>
+  <title>{{ active_store.name }} — Orders History</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
 </head>
 
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a href="{{ url_for('index') }}" class="brand">
-        <div class="brand-mark">DOD</div>
-        <div>
-          <div class="brand-title">Dad Of Diamond</div>
-          <div class="brand-sub">Order Entry &amp; Karigar Job Sheet System</div>
-        </div>
-      </a>
-      <nav class="nav-links">
-        <a href="{{ url_for('index') }}" class="nav-link">New Order</a>
-        <a href="{{ url_for('orders_page') }}" class="nav-link active">Orders History</a>
-        {% if session.get('role') == 'admin' %}
-        <a href="{{ url_for('admin_users') }}" class="nav-link">Add Users</a>
-        {% endif %}
-        <a href="{{ url_for('logout') }}" class="nav-link">Logout</a>
-        {% if drive_status.configured %}
-        <span class="status-pill connected">Drive Connected</span>
-        {% else %}
-        <span class="status-pill local">Local Storage Mode</span>
-        {% endif %}
-      </nav>
-    </div>
-  </header>
+<body class="{{ active_store.theme_class }}">
+  {% set active_page = 'orders' %}
+  {% include '_nav_shell.html' %}
 
+  <div class="app-main">
   <main class="container">
     <div class="page-header">
       <div>
@@ -46,7 +25,7 @@
 
     <div id="ordersAlert" class="alert hidden"></div>
 
-    <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start;">
+    <div class="orders-layout">
       <div>
         <section class="card">
           <div class="search-bar">
@@ -100,6 +79,9 @@
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                       <button type="button" class="btn btn-outline view-order-btn" data-order-id="{{ order.order_id }}">
                         Details
+                      </button>
+                      <button type="button" class="btn btn-outline edit-order-row-btn" data-order-id="{{ order.order_id }}">
+                        Edit
                       </button>
                       <a href="{{ url_for('download_work_pdf', order_id=order.order_id) }}" class="btn btn-primary">
                         Work PDF
@@ -191,7 +173,7 @@
       </div>
 
       <!-- Right-Hand Side Filter Panel -->
-      <aside class="card" style="position:sticky;top:82px;">
+      <aside class="card orders-filter-aside">
         <h2 class="card-title" style="margin-bottom:12px;">Filter Orders</h2>
 
         <div class="field" style="margin-bottom:14px;">
@@ -237,6 +219,7 @@
       </aside>
     </div>
   </main>
+  </div>
 
   <div id="orderModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-panel">
@@ -248,6 +231,7 @@
     </div>
   </div>
 
+  <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
   <script src="{{ url_for('static', filename='js/orders_history.js') }}"></script>
 </body>
 

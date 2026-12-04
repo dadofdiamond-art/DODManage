@@ -29,15 +29,20 @@
     .job-sheet-wrapper {
       width: 100%;
       border-collapse: collapse;
-      border: 2px solid #3F070C;
+      border: 2px solid {{ theme_color or '#3F070C' }};
       table-layout: fixed;
     }
 
     .job-sheet-wrapper td {
-      border: 1.5px solid #3F070C;
+      border: 1.5px solid {{ theme_color or '#3F070C' }};
       padding: 5px 7px;
       vertical-align: middle;
       word-break: break-word;
+    }
+
+    .job-sheet-wrapper td:empty::after,
+    .extra-table td:empty::after {
+      content: "\00a0";
     }
 
     .col-label {
@@ -45,7 +50,7 @@
       text-align: center;
       font-weight: 600;
       font-size: 13px;
-      color: #3F070C;
+      color: {{ theme_color or '#3F070C' }};
       background: #f9fafb;
     }
 
@@ -100,8 +105,8 @@
 
     .remarks-cell {
       text-align: left !important;
-      color: #3F070C;
-      background: #fdf6f6 !important;
+      color: {{ theme_color or '#3F070C' }};
+      background: {{ theme_tint or '#fdf6f6' }} !important;
       font-weight: 700;
       white-space: pre-wrap;
       word-break: break-word;
@@ -112,15 +117,17 @@
       margin-bottom: 4px;
       font-size: 15px;
       font-weight: 800;
-      color: #3F070C;
+      color: {{ theme_color or '#3F070C' }};
       text-transform: uppercase;
       letter-spacing: 0.04em;
+      break-after: avoid;
+      page-break-after: avoid;
     }
 
     .extra-table {
       width: 100%;
       border-collapse: collapse;
-      border: 2px solid #3F070C;
+      border: 2px solid {{ theme_color or '#3F070C' }};
       margin-top: 10px;
       table-layout: fixed;
     }
@@ -131,7 +138,7 @@
 
     .extra-table th,
     .extra-table td {
-      border: 1.5px solid #3F070C;
+      border: 1.5px solid {{ theme_color or '#3F070C' }};
       padding: 4px 5px;
       text-align: center;
       font-size: 12px;
@@ -139,8 +146,8 @@
     }
 
     .stone-total-row td {
-      background: #fdf6f6 !important;
-      color: #3F070C;
+      background: {{ theme_tint or '#fdf6f6' }} !important;
+      color: {{ theme_color or '#3F070C' }};
       font-weight: 700;
       font-size: 12.5px;
       text-align: right;
@@ -151,7 +158,7 @@
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      background: #3F070C;
+      background: {{ theme_color or '#3F070C' }};
       color: #ffffff;
     }
 
@@ -165,17 +172,18 @@
 
     .extra-images-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
       width: 100%;
+      margin-top: 4px;
     }
 
     .extra-image-card {
       min-width: 0;
       overflow: hidden;
-      border: 1px solid #e5e7eb;
+      border: 1.5px solid {{ theme_color or '#3F070C' }};
       border-radius: 5px;
-      padding: 6px;
+      padding: 5px;
       background: #ffffff;
       break-inside: avoid;
       page-break-inside: avoid;
@@ -186,7 +194,7 @@
 
     .extra-image-box {
       width: 100%;
-      height: 220px;
+      height: 175px;
       background: #f9fafb;
       border-radius: 3px;
       display: flex;
@@ -217,13 +225,13 @@
     .extra-image-link {
       margin-top: 2px;
       font-size: 16px;
-      color: #3F070C;
+      color: {{ theme_color or '#3F070C' }};
       word-break: break-all;
       text-align: center;
     }
 
     .extra-image-link a {
-      color: #3F070C;
+      color: {{ theme_color or '#3F070C' }};
       text-decoration: underline;
     }
   </style>
@@ -238,10 +246,10 @@
       <col class="col-image" />
     </colgroup>
     <tbody>
-      {% set row_count = 12 + (1 if cad_image_no else 0) + (1 if igi_certificates else 0) %}
+      {% set row_count = 15 %}
       <tr>
-        <td class="col-label">Item:</td>
-        <td class="col-value">{{ product_type }}</td>
+        <td class="col-label">CAD No.:</td>
+        <td class="col-value">{{ cad_image_no or '' }}</td>
         <td class="col-qr" rowspan="3">
           {% if videos and videos[0].qr_data_uri %}
           <img class="qr-img" src="{{ videos[0].qr_data_uri }}" alt="QR Code" />
@@ -250,9 +258,9 @@
           {% endif %}
         </td>
         <td class="col-image" rowspan="{{ row_count }}">
-          {% if images and images|length > 0 %}
-          <img class="main-product-img" src="{{ images[0].src }}"
-            alt="{{ images[0].filename or 'Product Reference' }}" />
+          {% if main_image %}
+          <img class="main-product-img" src="{{ main_image.src }}"
+            alt="{{ main_image.filename or 'Product Reference' }}" />
           {% else %}
           <span style="color: #6b7280; font-size: 22px;">No Reference Image</span>
           {% endif %}
@@ -260,72 +268,78 @@
       </tr>
 
       <tr>
+        <td class="col-label">Factory Name:</td>
+        <td class="col-value">{{ factory_name or '' }}</td>
+      </tr>
+
+      <tr>
+        <td class="col-label">Person Name:</td>
+        <td class="col-value">{{ person_name or '' }}</td>
+      </tr>
+
+      <tr>
+        <td class="col-label">Order No.:</td>
+        <td class="col-value" colspan="2">{{ order_id or '' }}</td>
+      </tr>
+
+      <tr>
+        <td class="col-label">Item:</td>
+        <td class="col-value" colspan="2">{{ product_type or '' }}</td>
+      </tr>
+
+      <tr>
         <td class="col-label">Factory Rec.<br />Date:</td>
-        <td class="col-value">{{ factory_receiving_date or '—' }}</td>
+        <td class="col-value" colspan="2">{{ factory_receiving_date or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Quantity:</td>
-        <td class="col-value">{{ quantity }}</td>
+        <td class="col-value" colspan="2">{{ quantity or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Metal Option:</td>
-        <td class="col-value" colspan="2">{{ metal_option or '—' }}</td>
+        <td class="col-value" colspan="2">{{ metal_option or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Metal Tone:</td>
-        <td class="col-value" colspan="2">{{ metal_tone or '—' }}</td>
+        <td class="col-value" colspan="2">{{ metal_tone or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Band Tone:</td>
-        <td class="col-value" colspan="2">{{ band_tone or '—' }}</td>
+        <td class="col-value" colspan="2">{{ band_tone or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Prong Tone:</td>
-        <td class="col-value" colspan="2">{{ prong_tone or '—' }}</td>
+        <td class="col-value" colspan="2">{{ prong_tone or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Basket Tone:</td>
-        <td class="col-value" colspan="2">{{ basket_tone or '—' }}</td>
+        <td class="col-value" colspan="2">{{ basket_tone or '' }}</td>
       </tr>
-
-      {% if cad_image_no %}
-      <tr>
-        <td class="col-label">CAD No.:</td>
-        <td class="col-value" colspan="2">{{ cad_image_no }}</td>
-      </tr>
-      {% endif %}
-
-      {% if igi_certificates %}
-      <tr>
-        <td class="col-label">IGI Cert No.:</td>
-        <td class="col-value" colspan="2">{{ igi_certificates | join(', ') }}</td>
-      </tr>
-      {% endif %}
 
       <tr>
         <td class="col-label">Center<br />Engraving:</td>
-        <td class="col-value" colspan="2">{{ engraving or '—' }}</td>
+        <td class="col-value" colspan="2">{{ engraving or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Side<br />Engraving:</td>
-        <td class="col-value" colspan="2">{{ side_engraving or '—' }}</td>
+        <td class="col-value" colspan="2">{{ side_engraving or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Size:</td>
-        <td class="col-value" colspan="2">{{ size_or_closure }}</td>
+        <td class="col-value" colspan="2">{{ size_or_closure or '' }}</td>
       </tr>
 
       <tr>
         <td class="col-label">Remarks:</td>
-        <td class="col-value remarks-cell" colspan="3">{{ special_requirements or '—' }}</td>
+        <td class="col-value remarks-cell" colspan="3">{{ special_requirements or '' }}</td>
       </tr>
     </tbody>
   </table>
@@ -351,22 +365,22 @@
       {% for stone in center_stones %}
       <tr>
         <td>{{ loop.index }}</td>
-        <td><strong>{{ stone.stone_type or "—" }}</strong></td>
-        <td>{{ stone.shape or "—" }}</td>
-        <td>{{ stone.size_mm or "—" }}</td>
-        <td>{{ stone.carat_weight or "—" }}</td>
-        <td>{{ stone.color or "—" }}</td>
-        <td>{{ stone.clarity or "—" }}</td>
-        <td>{{ stone.igi_certificate or "—" }}</td>
-        <td><strong>{{ stone.quantity or "—" }}</strong></td>
-        <td>{{ stone.other_remark or "—" }}</td>
+        <td><strong>{{ stone.stone_type or "" }}</strong></td>
+        <td>{{ stone.shape or "" }}</td>
+        <td>{{ stone.size_mm or "" }}</td>
+        <td>{{ stone.carat_weight or "" }}</td>
+        <td>{{ stone.color or "" }}</td>
+        <td>{{ stone.clarity or "" }}</td>
+        <td>{{ stone.igi_certificate or "" }}</td>
+        <td><strong>{{ stone.quantity or "" }}</strong></td>
+        <td>{{ stone.other_remark or "" }}</td>
       </tr>
       {% endfor %}
     </tbody>
     <tfoot>
       <tr class="stone-total-row">
         <td colspan="10">
-          Total Stones: {{ center_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ center_totals.total_carat }}
+          Total Stones: {{ '' if center_totals.total_qty == '—' else center_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if center_totals.total_carat == '—' else center_totals.total_carat }}
         </td>
       </tr>
     </tfoot>
@@ -394,55 +408,50 @@
       {% for stone in side_stones %}
       <tr>
         <td>{{ loop.index }}</td>
-        <td><strong>{{ stone.stone_type or "—" }}</strong></td>
-        <td>{{ stone.shape or "—" }}</td>
-        <td>{{ stone.size_mm or "—" }}</td>
-        <td>{{ stone.carat_weight or "—" }}</td>
-        <td>{{ stone.color or "—" }}</td>
-        <td>{{ stone.clarity or "—" }}</td>
-        <td>{{ stone.igi_certificate or "—" }}</td>
-        <td><strong>{{ stone.quantity or "—" }}</strong></td>
-        <td>{{ stone.other_remark or "—" }}</td>
+        <td><strong>{{ stone.stone_type or "" }}</strong></td>
+        <td>{{ stone.shape or "" }}</td>
+        <td>{{ stone.size_mm or "" }}</td>
+        <td>{{ stone.carat_weight or "" }}</td>
+        <td>{{ stone.color or "" }}</td>
+        <td>{{ stone.clarity or "" }}</td>
+        <td>{{ stone.igi_certificate or "" }}</td>
+        <td><strong>{{ stone.quantity or "" }}</strong></td>
+        <td>{{ stone.other_remark or "" }}</td>
       </tr>
       {% endfor %}
     </tbody>
     <tfoot>
       <tr class="stone-total-row">
         <td colspan="10">
-          Total Stones: {{ side_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ side_totals.total_carat }}
+          Total Stones: {{ '' if side_totals.total_qty == '—' else side_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if side_totals.total_carat == '—' else side_totals.total_carat }}
         </td>
       </tr>
     </tfoot>
   </table>
   {% endif %}
 
-  {% if (images and images|length > 1) or videos %}
+  {% if extra_images %}
+  <div class="stone-section-title">Additional Images ({{ extra_images|length }})</div>
+  <div class="extra-images-grid">
+    {% for img in extra_images %}
+    <div class="extra-image-card">
+      <div class="extra-image-box">
+        <img src="{{ img.src }}" alt="Ref #{{ loop.index }}" />
+      </div>
+      <div class="extra-image-caption">Ref #{{ loop.index }} — {{ img.filename }}</div>
+      {% if img.drive_view_link %}
+      <div class="extra-image-link">
+        <a href="{{ img.drive_view_link }}">{{ img.drive_view_link }}</a>
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if videos %}
   <table class="extra-table">
     <tbody>
-      {% if images and images|length > 1 %}
-      <tr>
-        <td class="col-label" style="width: 14%;">Photos:</td>
-        <td style="text-align: left; background: #f9fafb;">
-          <div class="extra-images-grid">
-            {% for img in images[1:] %}
-            <div class="extra-image-card">
-              <div class="extra-image-box">
-                <img src="{{ img.src }}" alt="Ref #{{ img.index }}" />
-              </div>
-              <div class="extra-image-caption">Ref #{{ img.index }} — {{ img.filename }}</div>
-              {% if img.drive_view_link %}
-              <div class="extra-image-link">
-                <a href="{{ img.drive_view_link }}">{{ img.drive_view_link }}</a>
-              </div>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-        </td>
-      </tr>
-      {% endif %}
-
-      {% if videos %}
       <tr>
         <td class="col-label" style="width: 14%;">Videos:</td>
         <td style="text-align: left; background: #ffffff;">
@@ -450,7 +459,7 @@
           <div style="margin-bottom: 4px; color: #111827;">
             <strong>Video #{{ vid.index }} ({{ vid.filename }}):</strong>
             {% if vid.drive_view_link %}
-            <a href="{{ vid.drive_view_link }}" style="color: #3F070C; text-decoration: underline;">{{ vid.drive_view_link }}</a>
+            <a href="{{ vid.drive_view_link }}" style="color: {{ theme_color or '#3F070C' }}; text-decoration: underline;">{{ vid.drive_view_link }}</a>
             {% else %}
             <span style="color: #6b7280;">Stored locally</span>
             {% endif %}
@@ -458,7 +467,6 @@
           {% endfor %}
         </td>
       </tr>
-      {% endif %}
     </tbody>
   </table>
   {% endif %}

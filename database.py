@@ -65,6 +65,8 @@ def init_db(db_path: str | None = None) -> str:
                 dispatch_date DATE,
                 order_placing_date DATE,
                 factory_receiving_date DATE,
+                factory_name TEXT,
+                person_name TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -110,6 +112,8 @@ def init_db(db_path: str | None = None) -> str:
             {
                 "order_placing_date": "DATE",
                 "factory_receiving_date": "DATE",
+                "factory_name": "TEXT",
+                "person_name": "TEXT",
             },
         )
         _ensure_columns(
@@ -162,8 +166,9 @@ def save_order(
             """
             INSERT INTO orders (
                 order_id, customer_name, mobile_number, email, living_address,
-                dispatch_date, order_placing_date, factory_receiving_date
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                dispatch_date, order_placing_date, factory_receiving_date,
+                factory_name, person_name
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -174,6 +179,8 @@ def save_order(
                 (order_data.get("dispatch_date") or "").strip() or None,
                 (order_data.get("order_placing_date") or "").strip() or None,
                 (order_data.get("factory_receiving_date") or "").strip() or None,
+                (order_data.get("factory_name") or "").strip() or None,
+                (order_data.get("person_name") or "").strip() or None,
             ),
         )
 
@@ -247,7 +254,8 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
         order_row = conn.execute(
             """
             SELECT order_id, customer_name, mobile_number, email, living_address,
-                   dispatch_date, order_placing_date, factory_receiving_date, created_at
+                   dispatch_date, order_placing_date, factory_receiving_date,
+                   factory_name, person_name, created_at
             FROM orders
             WHERE LOWER(order_id) = LOWER(?)
             LIMIT 1
@@ -320,6 +328,8 @@ def get_workshop_order_by_id(order_id: str, db_path: str | None = None) -> dict[
         "dispatch_date": full_order["dispatch_date"],
         "order_placing_date": full_order["order_placing_date"],
         "factory_receiving_date": full_order["factory_receiving_date"],
+        "factory_name": full_order.get("factory_name"),
+        "person_name": full_order.get("person_name"),
         "product_sku": full_order["item"].get("product_sku", ""),
         "created_at": full_order["created_at"],
         "items": full_order["items"],
@@ -358,7 +368,9 @@ def update_order(
                 living_address = ?,
                 dispatch_date = ?,
                 order_placing_date = ?,
-                factory_receiving_date = ?
+                factory_receiving_date = ?,
+                factory_name = ?,
+                person_name = ?
             WHERE order_id = ?
             """,
             (
@@ -369,6 +381,8 @@ def update_order(
                 (order_data.get("dispatch_date") or "").strip() or None,
                 (order_data.get("order_placing_date") or "").strip() or None,
                 (order_data.get("factory_receiving_date") or "").strip() or None,
+                (order_data.get("factory_name") or "").strip() or None,
+                (order_data.get("person_name") or "").strip() or None,
                 canonical_id,
             ),
         )
