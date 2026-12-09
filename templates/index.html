@@ -34,7 +34,7 @@
             <div class="field">
               <label for="order_id">Order ID <span class="req">*</span></label>
               <input type="text" id="order_id" name="order_id" maxlength="15" pattern="[A-Za-z0-9/-]{1,15}"
-                placeholder="e.g. DOD2026001" required autocomplete="off" />
+                placeholder="e.g. DOD2026001" {{ 'required' if active_store.require_fields else '' }} autocomplete="off" />
               <span id="orderIdStatus" class="hint">Alphanumeric, max 15 characters.</span>
             </div>
 
@@ -55,7 +55,7 @@
 
             <div class="field">
               <label for="customer_name">Customer Name <span class="req">*</span></label>
-              <input type="text" id="customer_name" name="customer_name" placeholder="Full customer name" required />
+              <input type="text" id="customer_name" name="customer_name" placeholder="Full customer name" {{ 'required' if active_store.require_fields else '' }} />
             </div>
 
             <div class="field">
@@ -85,7 +85,10 @@
           <div class="grid-3">
             <div class="field">
               <label for="product_type">Product Type <span class="req">*</span></label>
-              <select id="product_type" name="product_type" required>
+              <select id="product_type" name="product_type" {{ 'required' if active_store.require_fields else '' }}>
+                {% if not active_store.require_fields %}
+                <option value="">-- Optional --</option>
+                {% endif %}
                 {% for ptype in product_types %}
                 <option value="{{ ptype }}">{{ ptype }}</option>
                 {% endfor %}
@@ -94,17 +97,20 @@
 
             <div class="field">
               <label for="product_sku">Product SKU <span class="req">*</span></label>
-              <input type="text" id="product_sku" name="product_sku" placeholder="e.g. DOD-RG-402" required />
+              <input type="text" id="product_sku" name="product_sku" placeholder="e.g. DOD-RG-402" {{ 'required' if active_store.require_fields else '' }} />
             </div>
 
             <div class="field">
               <label for="quantity">Quantity <span class="req">*</span></label>
-              <input type="number" id="quantity" name="quantity" min="1" value="1" required />
+              <input type="number" id="quantity" name="quantity" min="1" value="1" {{ 'required' if active_store.require_fields else '' }} />
             </div>
 
             <div class="field">
               <label for="metal_option_select">Metal Option <span class="req">*</span></label>
-              <select id="metal_option_select" required>
+              <select id="metal_option_select" {{ 'required' if active_store.require_fields else '' }}>
+                {% if not active_store.require_fields %}
+                <option value="">-- Optional --</option>
+                {% endif %}
                 {% for metal in metal_options %}
                 <option value="{{ metal }}">{{ metal }}</option>
                 {% endfor %}
@@ -116,7 +122,10 @@
 
             <div class="field">
               <label for="metal_tone">Metal Tone <span class="req">*</span></label>
-              <select id="metal_tone" name="metal_tone" required>
+              <select id="metal_tone" name="metal_tone" {{ 'required' if active_store.require_fields else '' }}>
+                {% if not active_store.require_fields %}
+                <option value="">-- Optional --</option>
+                {% endif %}
                 {% for tone in metal_tones %}
                 <option value="{{ tone }}">{{ tone }}</option>
                 {% endfor %}
@@ -160,7 +169,7 @@
 
             <div class="field">
               <label for="size_closure_select">Size / Closure <span class="req">*</span></label>
-              <select id="size_closure_select" required></select>
+              <select id="size_closure_select" {{ 'required' if active_store.require_fields else '' }}></select>
               <input type="text" id="custom_size_closure" class="hidden"
                 placeholder="Specify custom size / bail / closure" />
               <input type="hidden" id="size_or_closure" name="size_or_closure" />
@@ -172,11 +181,16 @@
             </div>
 
             <div class="field">
-              <label for="side_engraving">Side Engraving <span class="hint">(Fixed {{ engraving_prefix }} +
-                  Metal)</span></label>
+              {% if active_store.has_fixed_engraving %}
+              <label for="side_engraving">Side Engraving <span class="hint">(Fixed {{ engraving_prefix }} + Metal)</span></label>
               <input type="text" id="side_engraving" name="side_engraving"
-                value="{{ side_engraving_map['925 Sterling Silver'] }}" readonly
+                value="{{ side_engraving_map.get('925 Sterling Silver', '') }}" readonly
                 style="background:#f3f4f6;font-weight:600;" />
+              {% else %}
+              <label for="side_engraving">Side Engraving <span class="hint">(Optional)</span></label>
+              <input type="text" id="side_engraving" name="side_engraving" value=""
+                placeholder="Optional side engraving" />
+              {% endif %}
             </div>
 
             <div class="field span-2">
@@ -256,7 +270,9 @@
       stoneTypes: {{ stone_types | tojson }},
       stoneShapes: {{ stone_shapes | tojson }},
       sideEngravingMap: {{ side_engraving_map | tojson }},
-      engravingPrefix: {{ engraving_prefix | tojson }}
+      engravingPrefix: {{ engraving_prefix | tojson }},
+      hasFixedEngraving: {{ active_store.has_fixed_engraving | tojson }},
+      requireFields: {{ active_store.require_fields | tojson }}
     };
   </script>
   <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>

@@ -135,13 +135,19 @@
     const ptype = productTypeSelect.value;
     const options = SIZE_CLOSURE_MAP[ptype] || ["Custom"];
     sizeClosureSelect.innerHTML = "";
+    if (config.requireFields === false) {
+      const optBlank = document.createElement("option");
+      optBlank.value = "";
+      optBlank.textContent = "-- Optional --";
+      sizeClosureSelect.appendChild(optBlank);
+    }
     options.forEach((opt) => {
       const el = document.createElement("option");
       el.value = opt;
       el.textContent = opt;
       sizeClosureSelect.appendChild(el);
     });
-    if (ptype === "Ring" || ptype === "Engagement Ring" || ptype === "Wedding Band") {
+    if (config.requireFields !== false && (ptype === "Ring" || ptype === "Engagement Ring" || ptype === "Wedding Band")) {
       sizeClosureSelect.value = "US 6.5";
     }
     syncSizeClosureValue();
@@ -155,6 +161,8 @@
     "950 Platinum": "DOD 950P"
   };
   const ENGRAVING_PREFIX = config.engravingPrefix || "DOD";
+  const HAS_FIXED_ENGRAVING = config.hasFixedEngraving !== false;
+  const REQUIRE_FIELDS = config.requireFields !== false;
 
   function syncMetalOptionValue() {
     const selected = metalOptionSelect.value;
@@ -171,7 +179,7 @@
       hiddenMetalInput.value = selected;
     }
     const sideEngravingInput = document.getElementById("side_engraving");
-    if (sideEngravingInput) {
+    if (sideEngravingInput && HAS_FIXED_ENGRAVING) {
       sideEngravingInput.value = SIDE_ENGRAVING_MAP[selected] || ENGRAVING_PREFIX;
     }
   }
@@ -806,6 +814,7 @@
 
     switch (el.id) {
       case "order_id":
+        if (!val && !REQUIRE_FIELDS) return "";
         if (!/^[A-Za-z0-9]{1,15}$/.test(val)) {
           const msg = "Order ID is required (alphanumeric, max 15 chars).";
           setFieldError(el, msg);
@@ -822,6 +831,7 @@
         }
         return "";
       case "customer_name":
+        if (!val && !REQUIRE_FIELDS) return "";
         if (val.length < 2 || val.length > 120) {
           const msg = "Customer Name is required (2–120 characters).";
           setFieldError(el, msg);
@@ -853,6 +863,7 @@
         }
         return "";
       case "product_sku":
+        if (!val && !REQUIRE_FIELDS) return "";
         if (!val || val.length > 60) {
           const msg = "Product SKU is required (max 60 characters).";
           setFieldError(el, msg);
@@ -860,6 +871,7 @@
         }
         return "";
       case "quantity": {
+        if (!val && !REQUIRE_FIELDS) return "";
         if (!/^\d+$/.test(val) || Number(val) < 1 || Number(val) > 10000) {
           const msg = "Quantity must be a whole number between 1 and 10,000.";
           setFieldError(el, msg);
@@ -934,9 +946,11 @@
       if (msg) errors.push(msg);
     });
 
-    if (!productTypeSelect.value.trim()) errors.push("Product Type is required.");
-    if (!document.getElementById("metal_tone").value.trim()) errors.push("Metal Tone is required.");
-    if (!hiddenSizeInput.value.trim()) errors.push("Size / Closure is required.");
+    if (REQUIRE_FIELDS) {
+      if (!productTypeSelect.value.trim()) errors.push("Product Type is required.");
+      if (!document.getElementById("metal_tone").value.trim()) errors.push("Metal Tone is required.");
+      if (!hiddenSizeInput.value.trim()) errors.push("Size / Closure is required.");
+    }
 
     const stoneRows = stonesContainer.querySelectorAll(".stone-row");
     stoneRows.forEach((row, idx) => {

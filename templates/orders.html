@@ -231,6 +231,9 @@
     </div>
   </div>
 
+  <script>
+    window.DOD_REQUIRE_FIELDS = {{ active_store.require_fields | tojson }};
+  </script>
   <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
   <script src="{{ url_for('static', filename='js/orders_history.js') }}"></script>
 </body>

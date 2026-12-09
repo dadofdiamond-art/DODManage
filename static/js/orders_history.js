@@ -601,19 +601,26 @@
       const pnameVal = document.getElementById("edit_person_name").value.trim();
       if (fnameVal.length > 120) editErrors.push("Factory Name must be at most 120 characters.");
       if (pnameVal.length > 120) editErrors.push("Person Name must be at most 120 characters.");
-      if (cname.length < 2 || cname.length > 120) editErrors.push("Customer Name must be 2–120 characters.");
+      const reqFields = window.DOD_REQUIRE_FIELDS !== false;
+      if (reqFields && (cname.length < 2 || cname.length > 120)) {
+        editErrors.push("Customer Name must be 2–120 characters.");
+      } else if (cname.length > 120) {
+        editErrors.push("Customer Name must be at most 120 characters.");
+      }
       if (mob && (!/^\+?[0-9\s\-()]{7,20}$/.test(mob) || mob.replace(/\D/g, "").length < 7)) {
         editErrors.push("Mobile Number must be a valid phone number.");
       }
       if (eml && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(eml)) editErrors.push("Email must be valid.");
-      if (!ptype) editErrors.push("Product Type is required.");
-      if (!sku) editErrors.push("Product SKU is required.");
-      if (!/^\d+$/.test(qtyStr) || Number(qtyStr) < 1 || Number(qtyStr) > 10000) {
+      if (reqFields && !ptype) editErrors.push("Product Type is required.");
+      if (reqFields && !sku) editErrors.push("Product SKU is required.");
+      if (qtyStr && (!/^\d+$/.test(qtyStr) || Number(qtyStr) < 1 || Number(qtyStr) > 10000)) {
+        editErrors.push("Quantity must be between 1 and 10,000.");
+      } else if (reqFields && !qtyStr) {
         editErrors.push("Quantity must be between 1 and 10,000.");
       }
-      if (!mopt) editErrors.push("Metal Option is required.");
-      if (!mtone) editErrors.push("Metal Tone is required.");
-      if (!sizeVal) editErrors.push("Size / Closure is required.");
+      if (reqFields && !mopt) editErrors.push("Metal Option is required.");
+      if (reqFields && !mtone) editErrors.push("Metal Tone is required.");
+      if (reqFields && !sizeVal) editErrors.push("Size / Closure is required.");
 
       if (editErrors.length) {
         showOrdersAlert("error", editErrors.join(" "));

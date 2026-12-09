@@ -70,6 +70,18 @@ body.theme-moren .btn-danger-ghost:hover {
   background: #e5e5e5;
 }
 
+body.theme-prideaux {
+  --maroon: #1e293b;
+  --maroon-hover: #0f172a;
+  --maroon-tint: #f1f5f9;
+  --maroon-border: #cbd5e1;
+  --focus-ring: rgba(30, 41, 59, 0.16);
+}
+
+body.theme-prideaux .req {
+  display: none;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -331,6 +343,10 @@ body.sidebar-collapsed .sidebar {
 .swatch-moren {
   background: #111111;
   border: 1px solid #000000;
+}
+
+.swatch-prideaux {
+  background: #1e293b;
 }
 
 .store-active-tag {

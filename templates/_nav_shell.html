@@ -82,6 +82,15 @@
           {% if active_store.key == 'moren' %}<span class="store-active-tag">Active</span>{% endif %}
         </button>
       </form>
+      <form method="POST" action="{{ url_for('switch_store') }}">
+        <input type="hidden" name="store" value="prideaux" />
+        <input type="hidden" name="next" value="{{ request.path }}" />
+        <button type="submit" class="store-switch-btn {{ 'active' if active_store.key == 'prideaux' else '' }}">
+          <span class="store-swatch swatch-prideaux"></span>
+          <span>Prideaux</span>
+          {% if active_store.key == 'prideaux' %}<span class="store-active-tag">Active</span>{% endif %}
+        </button>
+      </form>
     </div>
   </div>
 

@@ -1284,3 +1284,95 @@ def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
     assert "9818" in price_js
     for rate_str in ('"Moissanite": 1100', '"Fancy/Color Moissanite": 3000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"CZ": 550'):
         assert rate_str in price_js
+
+
+def test_prideaux_store_isolation_and_no_fixed_engraving(app_client, monkeypatch):
+    client, app, dod_db_path, _dod_pdf_dir = app_client
+    prideaux_db_path = app.config["PRIDEAUX_DB_PATH"]
+    prideaux_pdf_dir = app.config["PRIDEAUX_PDF_DIR"]
+
+    # Switch to Prideaux store
+    sw = client.post("/switch-store", data={"store": "prideaux", "next": "/"}, follow_redirects=True)
+    assert sw.status_code == 200
+    px_home = sw.get_data(as_text=True)
+    assert 'class="theme-prideaux"' in px_home
+    assert "Prideaux" in px_home
+    assert "hasFixedEngraving: false" in px_home
+    assert "requireFields: false" in px_home
+    assert "Fixed " not in px_home
+    assert 'id="side_engraving" name="side_engraving" value=""' in px_home
+
+    # Create order in Prideaux with EVERY field completely blank -> still succeeds (201)
+    blank_resp = client.post(
+        "/api/orders",
+        data={},
+        content_type="multipart/form-data",
+    )
+    assert blank_resp.status_code == 201
+    blank_id = blank_resp.get_json()["order_id"]
+    assert blank_id.startswith("PX")
+    assert os.path.isfile(os.path.join(prideaux_pdf_dir, f"{blank_id}_workpdf.pdf"))
+    assert os.path.isfile(os.path.join(prideaux_pdf_dir, f"{blank_id}_ourpdf.pdf"))
+
+    # Create order in Prideaux without entering side_engraving -> remains None (no fixed prefix)
+    monkeypatch.setattr("app.get_drive_status", lambda: {"configured": True, "mode": "oauth2"})
+    drive_calls = []
+
+    def fake_px_drive(order_id, entries, **kwargs):
+        drive_calls.append({"order_id": order_id, "kwargs": kwargs})
+        return [
+            {
+                "media_type": e["media_type"],
+                "local_temp_path": e["local_temp_path"],
+                "drive_file_id": "px_drv_1",
+                "drive_view_link": "https://drive.google.com/file/d/px_drv_1/view",
+            }
+            for e in entries
+        ]
+
+    monkeypatch.setattr("app.upload_order_media", fake_px_drive)
+
+    resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "PXORD01",
+            "customer_name": "Prideaux Client",
+            "product_type": "Ring",
+            "product_sku": "PX-101",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "White",
+            "size_or_closure": "US 6.5",
+            "main_image": (io.BytesIO(_make_png_bytes()), "px.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+    assert len(drive_calls) == 1
+    assert drive_calls[0]["kwargs"].get("root_folder_name") == "Prideaux_Order_Media"
+
+    px_order = get_order_by_id("PXORD01", db_path=prideaux_db_path)
+    assert px_order is not None
+    assert px_order["item"]["side_engraving"] is None
+    assert order_exists("PXORD01", db_path=dod_db_path) is False
+    assert os.path.isfile(os.path.join(prideaux_pdf_dir, "PXORD01_workpdf.pdf"))
+    assert os.path.isfile(os.path.join(prideaux_pdf_dir, "PXORD01_ourpdf.pdf"))
+
+    # Optional manual side engraving is preserved when explicitly provided
+    resp2 = client.post(
+        "/api/orders",
+        data={
+            "order_id": "PXORD02",
+            "customer_name": "Prideaux Custom",
+            "product_type": "Ring",
+            "product_sku": "PX-102",
+            "quantity": "1",
+            "metal_option": "18K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 7",
+            "side_engraving": "Custom Note",
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp2.status_code == 201
+    assert get_order_by_id("PXORD02", db_path=prideaux_db_path)["item"]["side_engraving"] == "Custom Note"

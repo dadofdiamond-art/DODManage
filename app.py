@@ -62,6 +62,8 @@ STORES: dict[str, dict[str, Any]] = {
         "theme_class": "theme-dod",
         "pdf_primary": "#3F070C",
         "pdf_tint": "#fdf6f6",
+        "has_fixed_engraving": True,
+        "require_fields": True,
         "engraving_prefix": "DOD",
         "side_engraving_map": {
             "925 Sterling Silver": "DOD 925S",
@@ -80,6 +82,8 @@ STORES: dict[str, dict[str, Any]] = {
         "theme_class": "theme-moren",
         "pdf_primary": "#111111",
         "pdf_tint": "#f3f4f6",
+        "has_fixed_engraving": True,
+        "require_fields": True,
         "engraving_prefix": "MOREN",
         "side_engraving_map": {
             "925 Sterling Silver": "MOREN 925S",
@@ -89,6 +93,20 @@ STORES: dict[str, dict[str, Any]] = {
             "950 Platinum": "MOREN 950P",
         },
         "drive_folder_name": "Moren_Studio_Order_Media",
+    },
+    "prideaux": {
+        "key": "prideaux",
+        "name": "Prideaux",
+        "mark": "PX",
+        "subtitle": "Order Entry",
+        "theme_class": "theme-prideaux",
+        "pdf_primary": "#1e293b",
+        "pdf_tint": "#f1f5f9",
+        "has_fixed_engraving": False,
+        "require_fields": False,
+        "engraving_prefix": "",
+        "side_engraving_map": {},
+        "drive_folder_name": "Prideaux_Order_Media",
     },
 }
 
@@ -115,12 +133,14 @@ def resolve_side_engraving(
     metal_option: str,
     explicit_value: str | None = None,
     store_config: dict[str, Any] | None = None,
-) -> str:
-    """Return the fixed store hallmark + metal side engraving."""
+) -> str | None:
+    """Return the fixed store hallmark + metal side engraving, or explicit/None if store has no fixed engraving."""
     cleaned = (explicit_value or "").strip()
+    store_cfg = store_config or STORES["dod"]
+    if not store_cfg.get("has_fixed_engraving", True):
+        return cleaned or None
     if cleaned:
         return cleaned
-    store_cfg = store_config or STORES["dod"]
     engraving_map = store_cfg.get("side_engraving_map") or SIDE_ENGRAVING_MAP
     prefix = str(store_cfg.get("engraving_prefix") or "DOD")
     return engraving_map.get((metal_option or "").strip(), prefix)
@@ -157,13 +177,17 @@ def validate_order_fields(
     engraving: str | None,
     special_requirements: str | None,
     stones: list[dict[str, str]],
+    require_fields: bool = True,
 ) -> tuple[list[str], int]:
     """Validate all order, customer, specification, and stone fields."""
     errors: list[str] = []
 
-    if not customer_name or len(customer_name) < 2:
-        errors.append("Customer Name is required (minimum 2 characters).")
-    elif len(customer_name) > 120:
+    if require_fields:
+        if not customer_name or len(customer_name) < 2:
+            errors.append("Customer Name is required (minimum 2 characters).")
+        elif len(customer_name) > 120:
+            errors.append("Customer Name must be at most 120 characters.")
+    elif customer_name and len(customer_name) > 120:
         errors.append("Customer Name must be at most 120 characters.")
 
     if mobile_number:
@@ -185,30 +209,30 @@ def validate_order_fields(
         if dval and not _is_valid_iso_date(dval):
             errors.append(f"{label} must be a valid date (YYYY-MM-DD).")
 
-    if not product_type:
+    if require_fields and not product_type:
         errors.append("Product Type is required.")
-    elif len(product_type) > 100:
+    elif product_type and len(product_type) > 100:
         errors.append("Product Type must be at most 100 characters.")
 
-    if not product_sku:
+    if require_fields and not product_sku:
         errors.append("Product SKU is required.")
-    elif len(product_sku) > 60:
+    elif product_sku and len(product_sku) > 60:
         errors.append("Product SKU must be at most 60 characters.")
 
-    if not metal_option:
+    if require_fields and not metal_option:
         errors.append("Metal Option is required.")
-    elif len(metal_option) > 80:
+    elif metal_option and len(metal_option) > 80:
         errors.append("Metal Option must be at most 80 characters.")
 
-    if not metal_tone:
+    if require_fields and not metal_tone:
         errors.append("Metal Tone is required.")
 
     if cad_image_no and len(cad_image_no) > 60:
         errors.append("CAD Image No. must be at most 60 characters.")
 
-    if not size_or_closure:
+    if require_fields and not size_or_closure:
         errors.append("Size / Closure is required.")
-    elif len(size_or_closure) > 80:
+    elif size_or_closure and len(size_or_closure) > 80:
         errors.append("Size / Closure must be at most 80 characters.")
 
     if engraving and len(engraving) > 120:
@@ -223,13 +247,17 @@ def validate_order_fields(
     if person_name and len(person_name) > 120:
         errors.append("Person Name must be at most 120 characters.")
 
-    try:
-        quantity = int(str(quantity_raw).strip())
-        if quantity < 1 or quantity > 10000:
-            errors.append("Quantity must be between 1 and 10,000.")
-    except (TypeError, ValueError):
+    qty_text = str(quantity_raw if quantity_raw is not None else "").strip()
+    if not qty_text and not require_fields:
         quantity = 1
-        errors.append("Quantity must be a valid integer.")
+    else:
+        try:
+            quantity = int(qty_text)
+            if quantity < 1 or quantity > 10000:
+                errors.append("Quantity must be between 1 and 10,000.")
+        except (TypeError, ValueError):
+            quantity = 1
+            errors.append("Quantity must be a valid integer.")
 
     for idx, stone in enumerate(stones, start=1):
         qty_str = (stone.get("quantity") or "").strip()
@@ -343,13 +371,31 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         os.environ.get("MOREN_PDF_DIR")
         or os.path.join(os.path.dirname(dod_pdf), f"moren_{os.path.basename(dod_pdf)}"),
     )
+    app.config.setdefault(
+        "PRIDEAUX_DB_PATH",
+        os.environ.get("PRIDEAUX_DB_PATH")
+        or os.path.join(os.path.dirname(dod_db), f"prideaux_{os.path.basename(dod_db)}"),
+    )
+    app.config.setdefault(
+        "PRIDEAUX_UPLOAD_DIR",
+        os.environ.get("PRIDEAUX_UPLOAD_DIR")
+        or os.path.join(os.path.dirname(dod_upload), f"prideaux_{os.path.basename(dod_upload)}"),
+    )
+    app.config.setdefault(
+        "PRIDEAUX_PDF_DIR",
+        os.environ.get("PRIDEAUX_PDF_DIR")
+        or os.path.join(os.path.dirname(dod_pdf), f"prideaux_{os.path.basename(dod_pdf)}"),
+    )
 
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["PDF_DIR"], exist_ok=True)
     os.makedirs(app.config["MOREN_UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["MOREN_PDF_DIR"], exist_ok=True)
+    os.makedirs(app.config["PRIDEAUX_UPLOAD_DIR"], exist_ok=True)
+    os.makedirs(app.config["PRIDEAUX_PDF_DIR"], exist_ok=True)
     init_db(app.config["DB_PATH"])
     init_db(app.config["MOREN_DB_PATH"])
+    init_db(app.config["PRIDEAUX_DB_PATH"])
     init_auth_tables(app.config["DB_PATH"])
 
     def _get_active_store() -> tuple[dict[str, Any], str, str, str]:
@@ -363,6 +409,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 app.config["MOREN_DB_PATH"],
                 app.config["MOREN_UPLOAD_DIR"],
                 app.config["MOREN_PDF_DIR"],
+            )
+        if store_key == "prideaux":
+            return (
+                store_cfg,
+                app.config["PRIDEAUX_DB_PATH"],
+                app.config["PRIDEAUX_UPLOAD_DIR"],
+                app.config["PRIDEAUX_PDF_DIR"],
             )
         return (
             store_cfg,
@@ -395,6 +448,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     order_id,
                     local_entries,
                     root_folder_id=os.environ.get("MOREN_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                )
+            elif store_cfg["key"] == "prideaux":
+                records = upload_order_media(
+                    order_id,
+                    local_entries,
+                    root_folder_id=os.environ.get("PRIDEAUX_DRIVE_ROOT_FOLDER_ID") or None,
                     root_folder_name=store_cfg["drive_folder_name"],
                 )
             else:
@@ -749,6 +809,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             engraving=engraving,
             special_requirements=special_requirements,
             stones=cleaned_stones,
+            require_fields=store_cfg.get("require_fields", True),
         )
         errors.extend(field_errors)
 
@@ -970,8 +1031,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         special_requirements = (form.get("special_requirements") or "").strip() or None
         stones_raw = form.get("stone_details_json") or "[]"
 
+        require_fields = store_cfg.get("require_fields", True)
         errors: list[str] = []
-        if not ORDER_ID_PATTERN.match(order_id):
+        if not order_id and not require_fields:
+            import time
+            candidate = f"PX{int(time.time() * 1000) % 10000000000}"
+            while order_exists(candidate, db_path=db_path):
+                candidate = f"PX{(int(time.time() * 1000) + 1) % 10000000000}"
+            order_id = candidate
+        elif not ORDER_ID_PATTERN.match(order_id):
             errors.append("Order ID is required, must be alphanumeric, and at most 15 characters.")
         elif order_exists(order_id, db_path=db_path):
             errors.append(f"Order ID '{order_id}' already exists. Please enter a unique Order ID.")
@@ -1005,6 +1073,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             engraving=engraving,
             special_requirements=special_requirements,
             stones=clean_stones,
+            require_fields=require_fields,
         )
         errors.extend(field_errors)
 
