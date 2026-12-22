@@ -67,6 +67,7 @@ def init_db(db_path: str | None = None) -> str:
                 factory_receiving_date DATE,
                 factory_name TEXT,
                 person_name TEXT,
+                drive_folder_link TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -114,6 +115,7 @@ def init_db(db_path: str | None = None) -> str:
                 "factory_receiving_date": "DATE",
                 "factory_name": "TEXT",
                 "person_name": "TEXT",
+                "drive_folder_link": "TEXT",
             },
         )
         _ensure_columns(
@@ -167,8 +169,8 @@ def save_order(
             INSERT INTO orders (
                 order_id, customer_name, mobile_number, email, living_address,
                 dispatch_date, order_placing_date, factory_receiving_date,
-                factory_name, person_name
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                factory_name, person_name, drive_folder_link
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -181,6 +183,7 @@ def save_order(
                 (order_data.get("factory_receiving_date") or "").strip() or None,
                 (order_data.get("factory_name") or "").strip() or None,
                 (order_data.get("person_name") or "").strip() or None,
+                (order_data.get("drive_folder_link") or "").strip() or None,
             ),
         )
 
@@ -255,7 +258,7 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
             """
             SELECT order_id, customer_name, mobile_number, email, living_address,
                    dispatch_date, order_placing_date, factory_receiving_date,
-                   factory_name, person_name, created_at
+                   factory_name, person_name, drive_folder_link, created_at
             FROM orders
             WHERE LOWER(order_id) = LOWER(?)
             LIMIT 1
@@ -330,6 +333,7 @@ def get_workshop_order_by_id(order_id: str, db_path: str | None = None) -> dict[
         "factory_receiving_date": full_order["factory_receiving_date"],
         "factory_name": full_order.get("factory_name"),
         "person_name": full_order.get("person_name"),
+        "drive_folder_link": full_order.get("drive_folder_link"),
         "product_sku": full_order["item"].get("product_sku", ""),
         "created_at": full_order["created_at"],
         "items": full_order["items"],
@@ -370,7 +374,8 @@ def update_order(
                 order_placing_date = ?,
                 factory_receiving_date = ?,
                 factory_name = ?,
-                person_name = ?
+                person_name = ?,
+                drive_folder_link = COALESCE(?, drive_folder_link)
             WHERE order_id = ?
             """,
             (
@@ -383,6 +388,7 @@ def update_order(
                 (order_data.get("factory_receiving_date") or "").strip() or None,
                 (order_data.get("factory_name") or "").strip() or None,
                 (order_data.get("person_name") or "").strip() or None,
+                (order_data.get("drive_folder_link") or "").strip() or None,
                 canonical_id,
             ),
         )

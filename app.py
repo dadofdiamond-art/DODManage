@@ -36,7 +36,7 @@ from database import (
     update_order,
 )
 from drive_uploader import get_drive_status, upload_order_media
-from pdf_generator import generate_both_order_pdfs, generate_order_pdf, get_pdf_filename
+from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -873,6 +873,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     except OSError:
                         pass
 
+        new_drive_folder_link: str | None = None
         if new_images or new_videos:
             order_upload_dir = os.path.join(upload_dir, canonical_id)
             os.makedirs(order_upload_dir, exist_ok=True)
@@ -899,6 +900,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             new_media_records, _uploaded, _warn = _upload_to_store_drive(
                 store_cfg, canonical_id, local_entries
             )
+            if new_media_records:
+                new_drive_folder_link = new_media_records[0].get("drive_folder_link")
             add_order_media(canonical_id, new_media_records, db_path=db_path)
 
         updated = update_order(
@@ -913,6 +916,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "factory_receiving_date": factory_receiving_date,
                 "factory_name": factory_name,
                 "person_name": person_name,
+                "drive_folder_link": new_drive_folder_link,
             },
             item_data={
                 "product_type": product_type,
@@ -996,6 +1000,34 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 deleted_ids.append(canonical_id)
 
         return jsonify({"ok": True, "deleted_order_ids": deleted_ids, "count": len(deleted_ids)})
+
+    @app.route("/api/orders/bulk-workpdf", methods=["POST"])
+    @login_required
+    def api_bulk_workpdf():
+        store_cfg, db_path, _upload_dir, pdf_dir = _get_active_store()
+        payload = request.get_json(silent=True) or {}
+        raw_ids = payload.get("order_ids") or []
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return jsonify({"ok": False, "error": "Select at least one order to download."}), 400
+
+        orders_list: list[dict[str, Any]] = []
+        for oid in raw_ids:
+            order = get_order_by_id(str(oid), db_path=db_path)
+            if order is not None:
+                orders_list.append(order)
+
+        if not orders_list:
+            return jsonify({"ok": False, "error": "No matching orders found."}), 404
+
+        bulk_path = os.path.join(pdf_dir, "selected_orders_workpdf.pdf")
+        generate_bulk_workpdf(orders_list, output_path=bulk_path, store_config=store_cfg)
+
+        return send_file(
+            bulk_path,
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name="selected_orders_workpdf.pdf",
+        )
 
     @app.route("/api/orders", methods=["POST"])
     @login_required
@@ -1152,6 +1184,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         warnings: list[str] = []
         drive_uploaded = False
         media_records: list[dict[str, Any]] = []
+        drive_folder_link: str | None = None
 
         if local_entries:
             media_records, drive_uploaded, drive_warn = _upload_to_store_drive(
@@ -1159,6 +1192,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             )
             if drive_warn:
                 warnings.append(drive_warn)
+            if media_records:
+                drive_folder_link = media_records[0].get("drive_folder_link")
 
         save_order(
             order_data={
@@ -1172,6 +1207,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "factory_receiving_date": factory_receiving_date,
                 "factory_name": factory_name,
                 "person_name": person_name,
+                "drive_folder_link": drive_folder_link,
             },
             item_data={
                 "product_type": product_type,

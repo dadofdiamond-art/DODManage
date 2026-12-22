@@ -361,6 +361,7 @@
     `;
 
     const categorySelect = row.querySelector(".stone-category");
+    const stoneTypeSelect = row.querySelector(".stone-type");
     const caratSelect = row.querySelector(".stone-carat-select");
     const caratInput = row.querySelector(".stone-carat");
     const sizeSelect = row.querySelector(".stone-size-select");
@@ -371,8 +372,15 @@
     const shapeSelect = row.querySelector(".stone-shape");
     const customShapeInput = row.querySelector(".stone-shape-custom");
 
+    let sizeManuallySelected = Boolean(initial.size_mm);
+
     function isSideStone() {
       return categorySelect.value === "Side Stone";
+    }
+
+    function isLabGrownDiamond() {
+      const t = (stoneTypeSelect.value || "").trim().toLowerCase();
+      return t === "lab diamond" || (t.includes("lab") && t.includes("diamond")) || t.includes("lab grown");
     }
 
     function updateIgiVisibility() {
@@ -458,7 +466,7 @@
     }
 
     function autoCalculateSizeFromChart() {
-      if (isSideStone()) return;
+      if (isSideStone() || isLabGrownDiamond()) return;
       if (sizeSelect.value === "__custom__") return;
       if (!window.lookupStoneSizeByCarat) return;
       const match = window.lookupStoneSizeByCarat(
@@ -470,8 +478,21 @@
         sizeSelect.value = match.size;
         sizeInput.value = match.size;
         sizeInput.classList.add("hidden");
+        sizeManuallySelected = false;
       }
     }
+
+    stoneTypeSelect.addEventListener("change", () => {
+      if (isLabGrownDiamond()) {
+        if (!sizeManuallySelected) {
+          sizeSelect.value = "";
+          sizeInput.value = "";
+          sizeInput.classList.add("hidden");
+        }
+      } else {
+        autoCalculateSizeFromChart();
+      }
+    });
 
     categorySelect.addEventListener("change", () => {
       populateChartDropdowns();
@@ -491,6 +512,7 @@
     });
 
     sizeSelect.addEventListener("change", () => {
+      sizeManuallySelected = Boolean(sizeSelect.value);
       if (sizeSelect.value === "__custom__") {
         sizeInput.classList.remove("hidden");
         sizeInput.focus();
@@ -498,6 +520,10 @@
         sizeInput.classList.add("hidden");
         sizeInput.value = sizeSelect.value;
       }
+    });
+
+    sizeInput.addEventListener("input", () => {
+      sizeManuallySelected = Boolean(sizeInput.value.trim());
     });
 
     caratInput.addEventListener("input", () => {
@@ -754,15 +780,7 @@
   wireDropzone(extraImageDropzone, extraImageInput, handleIncomingExtraImages);
   wireDropzone(videoDropzone, videoInput, handleIncomingVideos);
 
-  // --- Form Submission & Instant PDF Download ---
-  function triggerDownload(url, filename) {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename || "workshop_job_sheet.pdf";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  }
+  // --- Form Submission ---
 
   // --- Field Validation ("Authentication" of every input field) ---
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1083,8 +1101,6 @@
           }
         });
       }
-
-      triggerDownload(data.pdf_url, data.pdf_filename);
     } catch (err) {
       showAlert("error", `Network or server error while saving order: ${err.message}`);
     } finally {

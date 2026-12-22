@@ -3,13 +3,27 @@
 
   const STONE_RATES = {
     "Moissanite": 1100,
-    "Fancy/Color Moissanite": 3000,
+    "Fancy/Color Moissanite": 2000,
     "Lab Grown Diamond": 11000,
     "Color Lab Grown Diamond": 15000,
     "Fancy Lab Grown": 20000,
     "Color Stone": 700,
+    "Gemstone": 3000,
     "CZ": 550
   };
+
+  function isGoldOrPlatinum(metalName) {
+    return (
+      metalName === "10KT Gold" ||
+      metalName === "14KT Gold" ||
+      metalName === "18KT Gold" ||
+      metalName === "Platinum"
+    );
+  }
+
+  function getEffectiveShipping(baseShipping, metalName) {
+    return baseShipping + (isGoldOrPlatinum(metalName) ? 2000 : 0);
+  }
 
   const CENTER_STONE_RATES = STONE_RATES;
   const SIDE_STONE_RATES = STONE_RATES;
@@ -174,12 +188,13 @@
       centerRate: numVal(qcCenterRateEl, 0),
       sideCarat: numVal(qcSideCaratEl, 0),
       sideRate: numVal(qcSideRateEl, 0),
-      shipping: numVal(qcShippingEl, 0),
+      shipping: getEffectiveShipping(numVal(qcShippingEl, 0), spec.name),
       marginPct: numVal(qcMarginEl, 30),
       etsyPct: numVal(qcEtsyEl, 25),
       usdDivisor: 100
     });
 
+    const quickUsdStr = `$${fmt(row.usdPrice, 2)}`;
     qcResultBody.innerHTML = `
       <tr>
         <td><strong>${row.metalName}</strong></td>
@@ -192,7 +207,7 @@
         <td>₹${fmt(row.withMargin, 0)}</td>
         <td>₹${fmt(row.etsyCharges, 0)}</td>
         <td>₹${fmt(row.finalTotal, 0)}</td>
-        <td class="price-highlight">$${fmt(row.usdPrice, 2)}</td>
+        <td class="price-highlight copy-price-cell" data-copy-price="${quickUsdStr}" title="Click to copy ${quickUsdStr}">${quickUsdStr}</td>
       </tr>
     `;
   }
@@ -365,6 +380,7 @@
     const rowsHtml = [];
     metalsToShow.forEach((m) => {
       const metalWt = calcMetalWeight(m.offsetFrom14k, weight14k);
+      const effectiveShipping = getEffectiveShipping(shipping, m.name);
       selectedCarats.forEach((ct) => {
         const r = calculatePricingRow({
           metalName: m.name,
@@ -375,11 +391,12 @@
           centerRate,
           sideCarat,
           sideRate,
-          shipping,
+          shipping: effectiveShipping,
           marginPct,
           etsyPct,
           usdDivisor
         });
+        const usdStr = `$${fmt(r.usdPrice, 2)}`;
         rowsHtml.push(`
           <tr>
             <td><strong>${r.metalName}</strong></td>
@@ -394,7 +411,7 @@
             <td>${fmt(r.withMargin, 0)}</td>
             <td>${fmt(r.etsyCharges, 0)}</td>
             <td>${fmt(r.finalTotal, 0)}</td>
-            <td><strong>$${fmt(r.usdPrice, 2)}</strong></td>
+            <td class="copy-price-cell" data-copy-price="${usdStr}" title="Click to copy ${usdStr}"><strong>${usdStr}</strong></td>
           </tr>
         `);
       });
@@ -480,6 +497,49 @@
     syncMainCenterStoneDefaults();
     syncMainSideStoneDefaults();
     renderMainCalculator();
+  });
+
+  // One-click copy for any $ Price cell
+  async function copyPriceText(cell) {
+    const val = cell.dataset.copyPrice || cell.textContent.trim();
+    if (!val) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(val);
+        copied = true;
+      }
+    } catch (_err) {
+      copied = false;
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = val;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch (_err) {
+        copied = false;
+      }
+      ta.remove();
+    }
+    if (copied) {
+      const origHtml = cell.innerHTML;
+      cell.textContent = "Copied!";
+      setTimeout(() => {
+        cell.innerHTML = origHtml;
+      }, 900);
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const cell = e.target.closest(".copy-price-cell");
+    if (cell) {
+      copyPriceText(cell);
+    }
   });
 
   // Initialize both Quick & Main Calculators

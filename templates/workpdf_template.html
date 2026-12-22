@@ -6,8 +6,8 @@
   <title>{{ brand_name }} — Work PDF</title>
   <style>
     @page {
-      size: A4 portrait;
-      margin: 10mm;
+      size: {{ 'A4 landscape' if is_bulk else 'A4 portrait' }};
+      margin: {{ '4mm' if is_bulk else '6mm' }};
     }
 
     * {
@@ -20,22 +20,128 @@
       font-family: "Segoe UI", Arial, Helvetica, sans-serif;
       color: #1f2937;
       background: #ffffff;
-      font-size: 14px;
-      line-height: 1.3;
+      font-size: 13px;
+      line-height: 1.2;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
+    }
+
+    .work-order-sheet {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      padding-bottom: 4.5mm;
+      margin-bottom: 4.5mm;
+      border-bottom: 1.5px dashed #9ca3af;
+    }
+
+    .work-order-sheet:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    /* 2x2 Quarter-Page Grid (4 orders per A4 Landscape page) for Selected Products Bulk Work PDF */
+    .bulk-grid-page {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(2, 98.5mm);
+      gap: 2.5mm;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .bulk-grid-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    .bulk-quarter-card {
+      border: 1px dashed #9ca3af;
+      padding: 1.2mm;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+    }
+
+    .bulk-quarter-card .job-sheet-wrapper td {
+      padding: 0.5px 3px;
+      font-size: 9.5px;
+      line-height: 1.08;
+      overflow-wrap: anywhere;
+    }
+
+    .bulk-quarter-card .col-label {
+      width: 19%;
+      font-size: 9px;
+      text-align: left;
+      padding-left: 3px;
+      white-space: nowrap;
+    }
+
+    .bulk-quarter-card .col-value {
+      width: 21%;
+      font-size: 9.5px;
+    }
+
+    .bulk-quarter-card .col-qr {
+      width: 12%;
+      padding: 1px;
+    }
+
+    .bulk-quarter-card .col-image {
+      width: 48%;
+      padding: 0 !important;
+    }
+
+    .bulk-quarter-card .qr-img {
+      width: 42px;
+      height: 42px;
+    }
+
+    .bulk-quarter-card .main-product-img {
+      width: 100%;
+      height: 100%;
+      max-height: 185px;
+      object-fit: cover;
+      padding: 0;
+      border: none;
+      border-radius: 0;
+    }
+
+    .bulk-quarter-card .stone-section-title {
+      font-size: 9.5px;
+      margin-top: 1.5px;
+      margin-bottom: 0.5px;
+    }
+
+    .bulk-quarter-card .extra-table {
+      margin-top: 1px;
+    }
+
+    .bulk-quarter-card .extra-table th,
+    .bulk-quarter-card .extra-table td {
+      font-size: 8.5px;
+      padding: 0.5px 1.5px;
+      line-height: 1.05;
+      overflow-wrap: anywhere;
+    }
+
+    .bulk-quarter-card .stone-total-row td {
+      font-size: 9px;
+      padding: 0.5px 3px;
     }
 
     .job-sheet-wrapper {
       width: 100%;
       border-collapse: collapse;
-      border: 2px solid {{ theme_color or '#3F070C' }};
+      border: 1.5px solid {{ theme_color or '#3F070C' }};
       table-layout: fixed;
     }
 
     .job-sheet-wrapper td {
-      border: 1.5px solid {{ theme_color or '#3F070C' }};
-      padding: 5px 7px;
+      border: 1px solid {{ theme_color or '#3F070C' }};
+      padding: 2px 5px;
       vertical-align: middle;
       word-break: break-word;
     }
@@ -46,61 +152,61 @@
     }
 
     .col-label {
-      width: 20%;
+      width: 18%;
       text-align: center;
       font-weight: 600;
-      font-size: 13px;
+      font-size: 12.5px;
       color: {{ theme_color or '#3F070C' }};
       background: #f9fafb;
     }
 
     .col-value {
-      width: 24%;
+      width: 25%;
       text-align: center;
       font-weight: 700;
-      font-size: 13.5px;
+      font-size: 13px;
       color: #111827;
       background: #ffffff;
     }
 
     .col-qr {
-      width: 12%;
+      width: 14%;
+      text-align: center;
+      vertical-align: middle;
+      padding: 3px;
+      background: #f9fafb;
+    }
+
+    .col-image {
+      width: 43%;
       text-align: center;
       vertical-align: middle;
       padding: 4px;
       background: #f9fafb;
     }
 
-    .col-image {
-      width: 44%;
-      text-align: center;
-      vertical-align: middle;
-      padding: 8px;
-      background: #f9fafb;
-    }
-
     .qr-img {
-      width: 64px;
-      height: 64px;
+      width: 68px;
+      height: 68px;
       object-fit: contain;
       display: block;
       margin: 0 auto;
       background: #ffffff;
-      border: 1.5px solid #e5e7eb;
-      border-radius: 4px;
+      border: 1px solid #e5e7eb;
+      border-radius: 3px;
       padding: 2px;
     }
 
     .main-product-img {
       max-width: 100%;
-      max-height: 360px;
+      max-height: 225px;
       object-fit: contain;
       display: block;
       margin: 0 auto;
       background: #ffffff;
-      border: 1.5px solid #e5e7eb;
-      border-radius: 4px;
-      padding: 4px;
+      border: 1px solid #e5e7eb;
+      border-radius: 3px;
+      padding: 2px;
     }
 
     .remarks-cell {
@@ -113,9 +219,9 @@
     }
 
     .stone-section-title {
-      margin-top: 10px;
-      margin-bottom: 4px;
-      font-size: 15px;
+      margin-top: 4px;
+      margin-bottom: 2px;
+      font-size: 13.5px;
       font-weight: 800;
       color: {{ theme_color or '#3F070C' }};
       text-transform: uppercase;
@@ -127,8 +233,8 @@
     .extra-table {
       width: 100%;
       border-collapse: collapse;
-      border: 2px solid {{ theme_color or '#3F070C' }};
-      margin-top: 10px;
+      border: 1.5px solid {{ theme_color or '#3F070C' }};
+      margin-top: 2px;
       table-layout: fixed;
     }
 
@@ -138,10 +244,10 @@
 
     .extra-table th,
     .extra-table td {
-      border: 1.5px solid {{ theme_color or '#3F070C' }};
-      padding: 4px 5px;
+      border: 1px solid {{ theme_color or '#3F070C' }};
+      padding: 2px 3px;
       text-align: center;
-      font-size: 12px;
+      font-size: 11.5px;
       word-break: break-word;
     }
 
@@ -151,13 +257,13 @@
       font-weight: 700;
       font-size: 12.5px;
       text-align: right;
-      padding: 5px 8px;
+      padding: 2px 5px;
     }
 
     .extra-table th {
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.03em;
       background: {{ theme_color or '#3F070C' }};
       color: #ffffff;
     }
@@ -170,6 +276,7 @@
       background: #ffffff;
     }
 
+    /* Additional Images sizing & card layout */
     .extra-images-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -214,7 +321,7 @@
 
     .extra-image-caption {
       margin-top: 4px;
-      font-size: 14px;
+      font-size: 11px;
       color: #6b7280;
       text-align: center;
       overflow: hidden;
@@ -224,251 +331,264 @@
 
     .extra-image-link {
       margin-top: 2px;
-      font-size: 16px;
+      font-size: 10px;
       color: {{ theme_color or '#3F070C' }};
       word-break: break-all;
       text-align: center;
-    }
-
-    .extra-image-link a {
-      color: {{ theme_color or '#3F070C' }};
-      text-decoration: underline;
     }
   </style>
 </head>
 
 <body>
-  <table class="job-sheet-wrapper">
-    <colgroup>
-      <col class="col-label" />
-      <col class="col-value" />
-      <col class="col-qr" />
-      <col class="col-image" />
-    </colgroup>
-    <tbody>
-      {% set row_count = 15 %}
-      <tr>
-        <td class="col-label">CAD No.:</td>
-        <td class="col-value">{{ cad_image_no or '' }}</td>
-        <td class="col-qr" rowspan="3">
-          {% if videos and videos[0].qr_data_uri %}
-          <img class="qr-img" src="{{ videos[0].qr_data_uri }}" alt="QR Code" />
-          {% elif qr_data_uri %}
-          <img class="qr-img" src="{{ qr_data_uri }}" alt="QR Code" />
-          {% endif %}
-        </td>
-        <td class="col-image" rowspan="{{ row_count }}">
-          {% if main_image %}
-          <img class="main-product-img" src="{{ main_image.src }}"
-            alt="{{ main_image.filename or 'Product Reference' }}" />
-          {% else %}
-          <span style="color: #6b7280; font-size: 22px;">No Reference Image</span>
-          {% endif %}
-        </td>
-      </tr>
+  {% macro render_work_sheet(ctx) %}
+    <table class="job-sheet-wrapper">
+      <colgroup>
+        <col class="col-label" />
+        <col class="col-value" />
+        <col class="col-qr" />
+        <col class="col-image" />
+      </colgroup>
+      <tbody>
+        <tr>
+          <td class="col-label">CAD No.:</td>
+          <td class="col-value">{{ ctx.cad_image_no or '' }}</td>
+          <td class="col-qr" rowspan="3">
+            {% if ctx.qr_data_uri %}
+            <a href="{{ ctx.qr_target_url }}" target="_blank" rel="noopener">
+              <img class="qr-img" src="{{ ctx.qr_data_uri }}" alt="Drive Folder QR Code" />
+            </a>
+            {% endif %}
+          </td>
+          <td class="col-image" rowspan="15">
+            {% if ctx.main_image %}
+            <img class="main-product-img" src="{{ ctx.main_image.src }}"
+              alt="{{ ctx.main_image.filename or 'Product Reference' }}" />
+            {% else %}
+            <span style="color: #6b7280; font-size: {{ '10px' if is_bulk else '14px' }};">No Reference Image</span>
+            {% endif %}
+          </td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Factory Name:</td>
-        <td class="col-value">{{ factory_name or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Factory Name:</td>
+          <td class="col-value">{{ ctx.factory_name or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Person Name:</td>
-        <td class="col-value">{{ person_name or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Person Name:</td>
+          <td class="col-value">{{ ctx.person_name or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Order No.:</td>
-        <td class="col-value" colspan="2">{{ order_id or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Order No.:</td>
+          <td class="col-value" colspan="2">{{ ctx.order_id or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Item:</td>
-        <td class="col-value" colspan="2">{{ product_type or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Item:</td>
+          <td class="col-value" colspan="2">{{ ctx.product_type or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Factory Rec.<br />Date:</td>
-        <td class="col-value" colspan="2">{{ factory_receiving_date or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Factory Rec. Date:</td>
+          <td class="col-value" colspan="2">{{ ctx.factory_receiving_date or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Quantity:</td>
-        <td class="col-value" colspan="2">{{ quantity or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Quantity:</td>
+          <td class="col-value" colspan="2">{{ ctx.quantity or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Metal Option:</td>
-        <td class="col-value" colspan="2">{{ metal_option or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Metal Option:</td>
+          <td class="col-value" colspan="2">{{ ctx.metal_option or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Metal Tone:</td>
-        <td class="col-value" colspan="2">{{ metal_tone or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Metal Tone:</td>
+          <td class="col-value" colspan="2">{{ ctx.metal_tone or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Band Tone:</td>
-        <td class="col-value" colspan="2">{{ band_tone or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Band Tone:</td>
+          <td class="col-value" colspan="2">{{ ctx.band_tone or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Prong Tone:</td>
-        <td class="col-value" colspan="2">{{ prong_tone or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Prong Tone:</td>
+          <td class="col-value" colspan="2">{{ ctx.prong_tone or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Basket Tone:</td>
-        <td class="col-value" colspan="2">{{ basket_tone or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Basket Tone:</td>
+          <td class="col-value" colspan="2">{{ ctx.basket_tone or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Center<br />Engraving:</td>
-        <td class="col-value" colspan="2">{{ engraving or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Center Engraving:</td>
+          <td class="col-value" colspan="2">{{ ctx.engraving or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Side<br />Engraving:</td>
-        <td class="col-value" colspan="2">{{ side_engraving or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Side Engraving:</td>
+          <td class="col-value" colspan="2">{{ ctx.side_engraving or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Size:</td>
-        <td class="col-value" colspan="2">{{ size_or_closure or '' }}</td>
-      </tr>
+        <tr>
+          <td class="col-label">Size:</td>
+          <td class="col-value" colspan="2">{{ ctx.size_or_closure or '' }}</td>
+        </tr>
 
-      <tr>
-        <td class="col-label">Remarks:</td>
-        <td class="col-value remarks-cell" colspan="3">{{ special_requirements or '' }}</td>
-      </tr>
-    </tbody>
-  </table>
+        <tr>
+          <td class="col-label">Remarks:</td>
+          <td class="col-value remarks-cell" colspan="3">{{ ctx.special_requirements or '' }}</td>
+        </tr>
+      </tbody>
+    </table>
 
-  {% if center_stones %}
-  <div class="stone-section-title">Center Stone</div>
-  <table class="extra-table" style="margin-top: 2px;">
-    <thead>
-      <tr>
-        <th style="width: 5%;">#</th>
-        <th>Stone Type</th>
-        <th>Shape</th>
-        <th>Size (mm)</th>
-        <th>Carat</th>
-        <th>Color</th>
-        <th>Clarity</th>
-        <th>IGI Cert No.</th>
-        <th style="width: 7%;">Qty</th>
-        <th>Other Remark</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for stone in center_stones %}
-      <tr>
-        <td>{{ loop.index }}</td>
-        <td><strong>{{ stone.stone_type or "" }}</strong></td>
-        <td>{{ stone.shape or "" }}</td>
-        <td>{{ stone.size_mm or "" }}</td>
-        <td>{{ stone.carat_weight or "" }}</td>
-        <td>{{ stone.color or "" }}</td>
-        <td>{{ stone.clarity or "" }}</td>
-        <td>{{ stone.igi_certificate or "" }}</td>
-        <td><strong>{{ stone.quantity or "" }}</strong></td>
-        <td>{{ stone.other_remark or "" }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    <tfoot>
-      <tr class="stone-total-row">
-        <td colspan="10">
-          Total Stones: {{ '' if center_totals.total_qty == '—' else center_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if center_totals.total_carat == '—' else center_totals.total_carat }}
-        </td>
-      </tr>
-    </tfoot>
-  </table>
-  {% endif %}
+    {% if ctx.center_stones %}
+    <div class="stone-section-title">Center Stone</div>
+    <table class="extra-table">
+      <thead>
+        <tr>
+          <th style="width: 4%;">#</th>
+          <th>Stone Type</th>
+          <th>Shape</th>
+          <th>Size (mm)</th>
+          <th>Carat</th>
+          <th>Color</th>
+          <th>Clarity</th>
+          <th>IGI Cert No.</th>
+          <th style="width: 6%;">Qty</th>
+          <th>Other Remark</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for stone in ctx.center_stones %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td><strong>{{ stone.stone_type or "" }}</strong></td>
+          <td>{{ stone.shape or "" }}</td>
+          <td>{{ stone.size_mm or "" }}</td>
+          <td>{{ stone.carat_weight or "" }}</td>
+          <td>{{ stone.color or "" }}</td>
+          <td>{{ stone.clarity or "" }}</td>
+          <td>{{ stone.igi_certificate or "" }}</td>
+          <td><strong>{{ stone.quantity or "" }}</strong></td>
+          <td>{{ stone.other_remark or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="stone-total-row">
+          <td colspan="10">
+            Total Stones: {{ '' if ctx.center_totals.total_qty == '—' else ctx.center_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if ctx.center_totals.total_carat == '—' else ctx.center_totals.total_carat }}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+    {% endif %}
 
-  {% if side_stones %}
-  <div class="stone-section-title">Side Stone</div>
-  <table class="extra-table" style="margin-top: 2px;">
-    <thead>
-      <tr>
-        <th style="width: 5%;">#</th>
-        <th>Stone Type</th>
-        <th>Shape</th>
-        <th>Size (mm)</th>
-        <th>Carat</th>
-        <th>Color</th>
-        <th>Clarity</th>
-        <th>IGI Cert No.</th>
-        <th style="width: 7%;">Qty</th>
-        <th>Other Remark</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for stone in side_stones %}
-      <tr>
-        <td>{{ loop.index }}</td>
-        <td><strong>{{ stone.stone_type or "" }}</strong></td>
-        <td>{{ stone.shape or "" }}</td>
-        <td>{{ stone.size_mm or "" }}</td>
-        <td>{{ stone.carat_weight or "" }}</td>
-        <td>{{ stone.color or "" }}</td>
-        <td>{{ stone.clarity or "" }}</td>
-        <td>{{ stone.igi_certificate or "" }}</td>
-        <td><strong>{{ stone.quantity or "" }}</strong></td>
-        <td>{{ stone.other_remark or "" }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    <tfoot>
-      <tr class="stone-total-row">
-        <td colspan="10">
-          Total Stones: {{ '' if side_totals.total_qty == '—' else side_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if side_totals.total_carat == '—' else side_totals.total_carat }}
-        </td>
-      </tr>
-    </tfoot>
-  </table>
-  {% endif %}
-
-  {% if extra_images %}
-  <div class="stone-section-title">Additional Images ({{ extra_images|length }})</div>
-  <div class="extra-images-grid">
-    {% for img in extra_images %}
-    <div class="extra-image-card">
-      <div class="extra-image-box">
-        <img src="{{ img.src }}" alt="Ref #{{ loop.index }}" />
+    {% if ctx.side_stones %}
+    <div class="stone-section-title">Side Stone</div>
+    <table class="extra-table">
+      <thead>
+        <tr>
+          <th style="width: 4%;">#</th>
+          <th>Stone Type</th>
+          <th>Shape</th>
+          <th>Size (mm)</th>
+          <th>Carat</th>
+          <th>Color</th>
+          <th>Clarity</th>
+          <th>IGI Cert No.</th>
+          <th style="width: 6%;">Qty</th>
+          <th>Other Remark</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for stone in ctx.side_stones %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td><strong>{{ stone.stone_type or "" }}</strong></td>
+          <td>{{ stone.shape or "" }}</td>
+          <td>{{ stone.size_mm or "" }}</td>
+          <td>{{ stone.carat_weight or "" }}</td>
+          <td>{{ stone.color or "" }}</td>
+          <td>{{ stone.clarity or "" }}</td>
+          <td>{{ stone.igi_certificate or "" }}</td>
+          <td><strong>{{ stone.quantity or "" }}</strong></td>
+          <td>{{ stone.other_remark or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="stone-total-row">
+          <td colspan="10">
+            Total Stones: {{ '' if ctx.side_totals.total_qty == '—' else ctx.side_totals.total_qty }} &nbsp;|&nbsp; Total Carat Weight: {{ '' if ctx.side_totals.total_carat == '—' else ctx.side_totals.total_carat }}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+    {% endif %}
+    {% if not is_bulk and ctx.extra_images %}
+    <div class="stone-section-title">Additional Images ({{ ctx.extra_images|length }})</div>
+    <div class="extra-images-grid">
+      {% for img in ctx.extra_images %}
+      <div class="extra-image-card">
+        <div class="extra-image-box">
+          <img src="{{ img.src }}" alt="Ref #{{ loop.index }}" />
+        </div>
+        <div class="extra-image-caption">Ref #{{ loop.index }} — {{ img.filename }}</div>
+        {% if img.drive_view_link %}
+        <div class="extra-image-link">
+          <a href="{{ img.drive_view_link }}">{{ img.drive_view_link }}</a>
+        </div>
+        {% endif %}
       </div>
-      <div class="extra-image-caption">Ref #{{ loop.index }} — {{ img.filename }}</div>
-      {% if img.drive_view_link %}
-      <div class="extra-image-link">
-        <a href="{{ img.drive_view_link }}">{{ img.drive_view_link }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if not is_bulk and ctx.videos %}
+    <table class="extra-table" style="margin-top: 6px;">
+      <tbody>
+        <tr>
+          <td class="col-label" style="width: 14%;">Video<br />Links:</td>
+          <td style="text-align: left; background: #ffffff;">
+            {% for vid in ctx.videos %}
+            <div style="margin-bottom: 4px; color: #111827;">
+              <strong>Video #{{ vid.index }} ({{ vid.filename }}):</strong>
+              {% if vid.drive_view_link %}
+              <a href="{{ vid.drive_view_link }}" style="color: {{ theme_color or '#3F070C' }}; text-decoration: underline;">{{ vid.drive_view_link }}</a>
+              {% else %}
+              <span style="color: #6b7280;">Stored locally</span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    {% endif %}
+  {% endmacro %}
+
+  {% if is_bulk %}
+    {% for page_orders in pages %}
+    <div class="bulk-grid-page">
+      {% for ctx in page_orders %}
+      <div class="bulk-quarter-card">
+        {{ render_work_sheet(ctx) }}
       </div>
-      {% endif %}
+      {% endfor %}
     </div>
     {% endfor %}
-  </div>
-  {% endif %}
-
-  {% if videos %}
-  <table class="extra-table">
-    <tbody>
-      <tr>
-        <td class="col-label" style="width: 14%;">Videos:</td>
-        <td style="text-align: left; background: #ffffff;">
-          {% for vid in videos %}
-          <div style="margin-bottom: 4px; color: #111827;">
-            <strong>Video #{{ vid.index }} ({{ vid.filename }}):</strong>
-            {% if vid.drive_view_link %}
-            <a href="{{ vid.drive_view_link }}" style="color: {{ theme_color or '#3F070C' }}; text-decoration: underline;">{{ vid.drive_view_link }}</a>
-            {% else %}
-            <span style="color: #6b7280;">Stored locally</span>
-            {% endif %}
-          </div>
-          {% endfor %}
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  {% else %}
+    {% for ctx in orders %}
+    <div class="work-order-sheet">
+      {{ render_work_sheet(ctx) }}
+    </div>
+    {% endfor %}
   {% endif %}
 </body>
 

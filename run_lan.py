@@ -1,10 +1,9 @@
-"""Run DODManage / Moren Studio exclusively on the Ethernet LAN adapter + localhost (never Wi-Fi)."""
+"""Run DODManage / Moren Studio / Prideaux on all local network adapters (Ethernet + Wi-Fi + localhost)."""
 
 from __future__ import annotations
 
 import os
 import subprocess
-import sys
 
 from dotenv import load_dotenv
 from waitress import serve
@@ -15,12 +14,12 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 from app import app  # noqa: E402
 
 
-def detect_ethernet_ipv4() -> str | None:
-    """Return the active IPv4 address of the Ethernet adapter on Windows, or None."""
+def detect_lan_ipv4_list() -> list[tuple[str, str]]:
+    """Return active (InterfaceAlias, IPv4) pairs for Ethernet and Wi-Fi adapters."""
     ps_cmd = (
         "Get-NetIPAddress -AddressFamily IPv4 | "
-        "Where-Object { $_.InterfaceAlias -like '*Ethernet*' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } | "
-        "Select-Object -First 1 -ExpandProperty IPAddress"
+        "Where-Object { $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } | "
+        "ForEach-Object { \"$($_.InterfaceAlias)|$($_.IPAddress)\" }"
     )
     try:
         out = subprocess.check_output(
@@ -28,29 +27,32 @@ def detect_ethernet_ipv4() -> str | None:
             text=True,
             timeout=10,
         ).strip()
-        return out or None
+        pairs: list[tuple[str, str]] = []
+        for line in out.splitlines():
+            if "|" in line:
+                alias, ip = line.split("|", 1)
+                pairs.append((alias.strip(), ip.strip()))
+        return pairs
     except Exception:
-        return None
+        return []
 
 
 def main() -> None:
     port = int(os.environ.get("FLASK_PORT", "5000"))
-    ethernet_ip = (os.environ.get("ETHERNET_HOST") or "").strip() or detect_ethernet_ipv4()
+    lan_ips = detect_lan_ipv4_list()
 
-    if not ethernet_ip:
-        print("ERROR: Could not detect an active Ethernet IPv4 address. Connect an Ethernet LAN cable or set ETHERNET_HOST in .env.")
-        sys.exit(1)
-
-    listen_targets = f"{ethernet_ip}:{port} 127.0.0.1:{port}"
     print("=" * 60)
-    print(" Dad Of Diamond / Moren Studio — Ethernet LAN Server")
+    print(" DODManage — LAN Server (Ethernet + Wi-Fi + Localhost)")
     print("=" * 60)
-    print(f" Local PC URL      : http://127.0.0.1:{port}/")
-    print(f" Ethernet LAN URL  : http://{ethernet_ip}:{port}/")
-    print(" Wi-Fi Access      : DISABLED (bound only to Ethernet + localhost)")
+    print(f" Local PC URL : http://127.0.0.1:{port}/")
+    if lan_ips:
+        for alias, ip in lan_ips:
+            print(f" {alias:<12} : http://{ip}:{port}/")
+    else:
+        print(f" LAN Access   : Listening on all interfaces (0.0.0.0:{port})")
     print("=" * 60)
 
-    serve(app, listen=listen_targets, threads=8)
+    serve(app, host="0.0.0.0", port=port, threads=8)
 
 
 if __name__ == "__main__":

@@ -142,10 +142,20 @@ def build_workshop_context(
         if str(s.get("igi_certificate") or "").strip()
     ]
 
+    drive_folder_link = str(workshop_order.get("drive_folder_link") or "").strip()
+    fallback_drive_link = next(
+        (v["drive_view_link"] for v in videos_ctx if v.get("drive_view_link")),
+        next((im["drive_view_link"] for im in images_ctx if im.get("drive_view_link")), ""),
+    )
+    qr_folder_target = drive_folder_link or fallback_drive_link
+
     return {
         "brand_name": brand_name,
         "theme_color": theme_color,
         "theme_tint": theme_tint,
+        "drive_folder_link": drive_folder_link,
+        "qr_target_url": qr_folder_target,
+        "qr_data_uri": make_qr_data_uri(qr_folder_target, fill_color=theme_color) if qr_folder_target else None,
         "order_id": workshop_order.get("order_id", ""),
         "product_sku": workshop_order.get("product_sku", "") or item.get("product_sku", ""),
         "customer_name": workshop_order.get("customer_name", ""),
@@ -195,7 +205,33 @@ def render_workshop_html(
     template_name = "workpdf_template.html" if pdf_type == "work" else "pdf_template.html"
     template = env.get_template(template_name)
     context = build_workshop_context(workshop_order, store_config=store_config)
+    if pdf_type == "work":
+        context["orders"] = [context]
+        context["is_bulk"] = False
     return template.render(**context)
+
+
+def render_bulk_workpdf_html(
+    orders_list: list[dict[str, Any]],
+    store_config: dict[str, Any] | None = None,
+) -> str:
+    """Render multiple workshop orders in a 2x2 quarter-page grid (4 orders per A4 page)."""
+    env = Environment(
+        loader=FileSystemLoader(TEMPLATES_DIR),
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    template = env.get_template("workpdf_template.html")
+    contexts = [build_workshop_context(o, store_config=store_config) for o in orders_list]
+    pages = [contexts[i : i + 4] for i in range(0, len(contexts), 4)]
+    base_ctx = contexts[0] if contexts else build_workshop_context({}, store_config=store_config)
+    return template.render(
+        brand_name=base_ctx["brand_name"],
+        theme_color=base_ctx["theme_color"],
+        theme_tint=base_ctx["theme_tint"],
+        is_bulk=True,
+        pages=pages,
+        orders=contexts,
+    )
 
 
 def render_workpdf_html(
@@ -252,6 +288,12 @@ def generate_order_pdf(
 
     html_content = render_workshop_html(workshop_order, pdf_type=pdf_type, store_config=store_config)
 
+    margin = (
+        {"top": "6mm", "right": "6mm", "bottom": "6mm", "left": "6mm"}
+        if pdf_type == "work"
+        else {"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"}
+    )
+
     with sync_playwright() as p:
         browser = _launch_chromium(p)
         try:
@@ -261,12 +303,41 @@ def generate_order_pdf(
                 path=pdf_path,
                 format="A4",
                 print_background=True,
-                margin={"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"},
+                margin=margin,
             )
         finally:
             browser.close()
 
     return pdf_path
+
+
+def generate_bulk_workpdf(
+    orders_list: list[dict[str, Any]],
+    output_path: str,
+    store_config: dict[str, Any] | None = None,
+) -> str:
+    """Render multiple orders consecutively into a single half-A4-per-order Work PDF."""
+    parent = os.path.dirname(output_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    html_content = render_bulk_workpdf_html(orders_list, store_config=store_config)
+
+    with sync_playwright() as p:
+        browser = _launch_chromium(p)
+        try:
+            page = browser.new_page()
+            page.set_content(html_content, wait_until="load")
+            page.pdf(
+                path=output_path,
+                format="A4",
+                landscape=True,
+                print_background=True,
+                margin={"top": "4mm", "right": "4mm", "bottom": "4mm", "left": "4mm"},
+            )
+        finally:
+            browser.close()
+
+    return output_path
 
 
 def generate_both_order_pdfs(
@@ -293,7 +364,7 @@ def generate_both_order_pdfs(
                 path=workpdf_path,
                 format="A4",
                 print_background=True,
-                margin={"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"},
+                margin={"top": "6mm", "right": "6mm", "bottom": "6mm", "left": "6mm"},
             )
             page.set_content(our_html, wait_until="load")
             page.pdf(

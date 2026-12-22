@@ -477,7 +477,13 @@ def test_drive_uploader_creates_subfolder_and_public_permissions(tmp_path, monke
     assert len(results) == 1
     assert results[0]["drive_file_id"] == "file_789"
     assert results[0]["drive_view_link"] == "https://drive.google.com/file/d/file_789/view"
-    perms_api.create.assert_called_once_with(
+    assert results[0]["drive_folder_link"] == "https://drive.google.com/drive/folders/order_folder_456"
+    perms_api.create.assert_any_call(
+        fileId="order_folder_456",
+        body={"type": "anyone", "role": "reader"},
+        supportsAllDrives=True,
+    )
+    perms_api.create.assert_any_call(
         fileId="file_789",
         body={"type": "anyone", "role": "reader"},
         supportsAllDrives=True,
@@ -945,18 +951,22 @@ def test_pdf_cad_first_no_dash_symbols_and_split_image_uploads(app_client):
         assert ">—<" not in html
         assert "Total Stones: —" not in html
         assert "Total Carat Weight: —" not in html
-    assert '<td class="col-label">CAD No.:</td>\n        <td class="col-value"></td>' in work_html
-    assert '<td class="col-label">CAD Image No.:</td>\n        <td class="col-value"></td>' in our_html
+    assert '<td class="col-label">CAD No.:</td> <td class="col-value"></td>' in " ".join(work_html.split())
+    assert '<td class="col-label">CAD Image No.:</td> <td class="col-value"></td>' in " ".join(our_html.split())
 
-    # Main image is hero.png; extra images are side_a.png and side_b.png in Additional Images section
+    # Main image is hero.png in both PDFs; extra images appear in both Our PDF and Work PDF
     assert "main_01_hero.png" in work_html
+    assert "main_01_hero.png" in our_html
+    assert "Additional Images (2)" in our_html
+    assert "extra_01_side_a.png" in our_html
+    assert "extra_02_side_b.png" in our_html
     assert "Additional Images (2)" in work_html
     assert "extra_01_side_a.png" in work_html
     assert "extra_02_side_b.png" in work_html
     assert os.path.isfile(os.path.join(pdf_dir, "DODSPLIT01_workpdf.pdf"))
     assert os.path.isfile(os.path.join(pdf_dir, "DODSPLIT01_ourpdf.pdf"))
 
-    # Also test uploading ONLY extra_images without main_image keeps main image box empty
+    # Also test uploading ONLY extra_images without main_image keeps main image box empty in Work PDF and shows them in Our PDF
     extra_only_resp = client.post(
         "/api/orders",
         data={
@@ -974,9 +984,12 @@ def test_pdf_cad_first_no_dash_symbols_and_split_image_uploads(app_client):
     )
     assert extra_only_resp.status_code == 201
     eo_work_html = render_workpdf_html(get_workshop_order_by_id("DODEXTONLY1", db_path=db_path))
+    eo_our_html = render_ourpdf_html(get_order_by_id("DODEXTONLY1", db_path=db_path))
     assert "No Reference Image" in eo_work_html
     assert "Additional Images (1)" in eo_work_html
     assert "extra_01_only_extra.png" in eo_work_html
+    assert "Additional Images (1)" in eo_our_html
+    assert "extra_01_only_extra.png" in eo_our_html
 
 
 def test_moren_studio_switch_isolation_theme_sidebar_and_field_validation(app_client, monkeypatch):
@@ -1282,8 +1295,10 @@ def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
     assert "offsetFrom14k: 0.8" in price_js
     assert "15.0" in price_js
     assert "9818" in price_js
-    for rate_str in ('"Moissanite": 1100', '"Fancy/Color Moissanite": 3000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"CZ": 550'):
+    for rate_str in ('"Moissanite": 1100', '"Fancy/Color Moissanite": 2000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"Gemstone": 3000', '"CZ": 550'):
         assert rate_str in price_js
+    assert "copy-price-cell" in price_js
+    assert "getEffectiveShipping" in price_js
 
 
 def test_prideaux_store_isolation_and_no_fixed_engraving(app_client, monkeypatch):
@@ -1376,3 +1391,86 @@ def test_prideaux_store_isolation_and_no_fixed_engraving(app_client, monkeypatch
     )
     assert resp2.status_code == 201
     assert get_order_by_id("PXORD02", db_path=prideaux_db_path)["item"]["side_engraving"] == "Custom Note"
+
+
+def test_no_auto_download_drive_folder_qr_half_a4_and_bulk_workpdf(app_client, monkeypatch):
+    client, _app, db_path, _pdf_dir = app_client
+
+    # 1. Verify order_form.js does NOT auto-download PDF on save
+    order_js = client.get("/static/js/order_form.js").get_data(as_text=True)
+    assert "triggerDownload(" not in order_js
+
+    # 2. Verify Orders History exposes Download Selected Work PDF button
+    orders_html = client.get("/orders").get_data(as_text=True)
+    assert 'id="downloadSelectedWorkPdfBtn"' in orders_html
+
+    # 3. Create 2 orders with Drive folder links & extra media, verify Work PDF omits extra media & has Drive Folder QR
+    monkeypatch.setattr("app.get_drive_status", lambda: {"configured": True, "mode": "oauth2"})
+
+    def fake_upload(order_id, entries, **_kwargs):
+        return [
+            {
+                "media_type": e["media_type"],
+                "local_temp_path": e["local_temp_path"],
+                "drive_file_id": f"f_{order_id}_{idx}",
+                "drive_view_link": f"https://drive.google.com/file/d/f_{order_id}_{idx}/view",
+                "drive_folder_id": f"folder_{order_id}",
+                "drive_folder_link": f"https://drive.google.com/drive/folders/folder_{order_id}",
+            }
+            for idx, e in enumerate(entries, start=1)
+        ]
+
+    monkeypatch.setattr("app.upload_order_media", fake_upload)
+    png_bytes = _make_png_bytes()
+
+    for oid in ("BULK01", "BULK02"):
+        r = client.post(
+            "/api/orders",
+            data={
+                "order_id": oid,
+                "customer_name": f"Client {oid}",
+                "product_type": "Ring",
+                "product_sku": f"SKU-{oid}",
+                "quantity": "1",
+                "metal_option": "14K Solid Gold",
+                "metal_tone": "Yellow",
+                "size_or_closure": "US 6",
+                "main_image": (io.BytesIO(png_bytes), "main.png"),
+                "extra_images": [(io.BytesIO(png_bytes), "extra.png")],
+                "videos": [(io.BytesIO(b"\x00\x00\x00\x18ftypmp42" + b"0" * 256), "clip.mp4")],
+            },
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == 201
+        saved = get_order_by_id(oid, db_path=db_path)
+        assert saved["drive_folder_link"] == f"https://drive.google.com/drive/folders/folder_{oid}"
+        whtml = render_workpdf_html(get_workshop_order_by_id(oid, db_path=db_path))
+        assert "Drive Folder QR Code" in whtml
+        assert "data:image/png;base64," in whtml
+        assert "Additional Images (1)" in whtml
+        assert "Video" in whtml and "Links:" in whtml
+        assert "clip.mp4" in whtml
+        assert "work-order-sheet" in whtml
+
+    # 4. Bulk Work PDF download uses 2x2 quarter-page grid (4 orders per A4 page)
+    from pdf_generator import render_bulk_workpdf_html
+
+    bulk_html = render_bulk_workpdf_html(
+        [
+            get_order_by_id("BULK01", db_path=db_path),
+            get_order_by_id("BULK02", db_path=db_path),
+            get_order_by_id("BULK01", db_path=db_path),
+            get_order_by_id("BULK02", db_path=db_path),
+            get_order_by_id("BULK01", db_path=db_path),
+        ]
+    )
+    assert bulk_html.count('class="bulk-grid-page"') == 2
+    assert bulk_html.count('class="bulk-quarter-card"') == 5
+    assert "A4 landscape" in bulk_html
+    assert "BULK01" in bulk_html
+    assert "BULK02" in bulk_html
+
+    bulk_resp = client.post("/api/orders/bulk-workpdf", json={"order_ids": ["BULK01", "BULK02"]})
+    assert bulk_resp.status_code == 200
+    assert bulk_resp.mimetype == "application/pdf"
+    assert bulk_resp.data[:5] == b"%PDF-"

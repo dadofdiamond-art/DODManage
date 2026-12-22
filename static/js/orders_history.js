@@ -5,6 +5,7 @@
   const searchBtn = document.getElementById("searchBtn");
   const clearSearchBtn = document.getElementById("clearSearchBtn");
   const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
+  const downloadSelectedWorkPdfBtn = document.getElementById("downloadSelectedWorkPdfBtn");
   const selectAllCheckbox = document.getElementById("selectAllOrders");
   const ordersAlert = document.getElementById("ordersAlert");
   const tbody = document.getElementById("ordersTableBody");
@@ -32,6 +33,10 @@
     if (deleteSelectedBtn) {
       deleteSelectedBtn.classList.toggle("hidden", selected.length === 0);
       deleteSelectedBtn.textContent = `Delete Selected (${selected.length})`;
+    }
+    if (downloadSelectedWorkPdfBtn) {
+      downloadSelectedWorkPdfBtn.classList.toggle("hidden", selected.length === 0);
+      downloadSelectedWorkPdfBtn.textContent = `Download Selected Work PDF (${selected.length})`;
     }
     if (selectAllCheckbox) {
       selectAllCheckbox.checked = allCbs.length > 0 && selected.length === allCbs.length;
@@ -441,6 +446,42 @@
         cb.checked = checked;
       });
       syncBulkDeleteButton();
+    });
+  }
+
+  if (downloadSelectedWorkPdfBtn) {
+    downloadSelectedWorkPdfBtn.addEventListener("click", async () => {
+      const ids = getSelectedOrderIds();
+      if (!ids.length) return;
+      const origText = downloadSelectedWorkPdfBtn.textContent;
+      downloadSelectedWorkPdfBtn.disabled = true;
+      downloadSelectedWorkPdfBtn.textContent = "Generating PDF...";
+      try {
+        const resp = await fetch("/api/orders/bulk-workpdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_ids: ids })
+        });
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          showOrdersAlert("error", errData.error || "Failed to generate combined Work PDF.");
+          return;
+        }
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = "selected_orders_workpdf.pdf";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(blobUrl);
+      } catch (err) {
+        showOrdersAlert("error", `Error generating combined Work PDF: ${err.message}`);
+      } finally {
+        downloadSelectedWorkPdfBtn.disabled = false;
+        downloadSelectedWorkPdfBtn.textContent = origText;
+      }
     });
   }
 

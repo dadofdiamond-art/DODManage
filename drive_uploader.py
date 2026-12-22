@@ -242,6 +242,12 @@ def upload_order_media(
         effective_root_id = get_or_create_folder(drive_service, effective_root_name)
 
     order_folder_id = get_or_create_folder(drive_service, order_id, parent_id=effective_root_id)
+    service_perms = drive_service.permissions()
+    service_perms.create(
+        fileId=order_folder_id,
+        body={"type": "anyone", "role": "reader"},
+        supportsAllDrives=True,
+    ).execute()
 
     uploaded_results: list[dict[str, Any]] = []
     for entry in file_entries:
@@ -261,6 +267,8 @@ def upload_order_media(
                 "local_temp_path": local_path,
                 "drive_file_id": upload_info["drive_file_id"],
                 "drive_view_link": upload_info["drive_view_link"],
+                "drive_folder_id": order_folder_id,
+                "drive_folder_link": f"https://drive.google.com/drive/folders/{order_folder_id}",
             }
         )
 

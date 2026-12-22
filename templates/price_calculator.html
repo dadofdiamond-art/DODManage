@@ -62,6 +62,17 @@
       font-size: 14px;
     }
 
+    .copy-price-cell {
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s ease;
+    }
+
+    .copy-price-cell:hover {
+      opacity: 0.85;
+      text-decoration: underline;
+    }
+
     .calc-matrix-table {
       width: 100%;
       table-layout: auto;
@@ -237,6 +248,7 @@
                     <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
                     <option value="Fancy Lab Grown">Fancy Lab Grown</option>
                     <option value="Color Stone">Color Stone</option>
+                    <option value="Gemstone">Gemstone</option>
                     <option value="CZ">CZ</option>
                   </select>
                 </td>
@@ -275,6 +287,7 @@
                     <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
                     <option value="Fancy Lab Grown">Fancy Lab Grown</option>
                     <option value="Color Stone">Color Stone</option>
+                    <option value="Gemstone">Gemstone</option>
                     <option value="CZ">CZ</option>
                   </select>
                 </td>
@@ -293,7 +306,7 @@
                 <th>14K Gold Wt (g)</th>
                 <th>Metal Rate (/g)</th>
                 <th>Labour (/g)</th>
-                <th>Shipping</th>
+                <th>Shipping (Base)</th>
                 <th>Profit Margin (%)</th>
                 <th>Etsy Charges (%)</th>
               </tr>
@@ -332,7 +345,7 @@
                 <th>Metal Amt</th>
                 <th>Labour Amt</th>
                 <th>Diamond Amt</th>
-                <th>Shipping</th>
+                <th>Shipping (Base)</th>
                 <th>Total Amt</th>
                 <th>+ Margin</th>
                 <th>+ Etsy</th>
@@ -377,7 +390,7 @@
                   <th>Center Wt</th>
                   <th>Side Wt</th>
                   <th>Diamond Amt</th>
-                  <th>Shipping</th>
+                  <th>Shipping (Base)</th>
                   <th>Total Amt</th>
                   <th>+ Margin</th>
                   <th>+ Etsy</th>
@@ -406,6 +419,7 @@
               <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
               <option value="Fancy Lab Grown">Fancy Lab Grown</option>
               <option value="Color Stone">Color Stone</option>
+              <option value="Gemstone">Gemstone</option>
               <option value="CZ">CZ</option>
             </select>
           </div>
@@ -431,6 +445,7 @@
                 <option value="Color Lab Grown Diamond">Color Lab Grown Diamond</option>
                 <option value="Fancy Lab Grown">Fancy Lab Grown</option>
                 <option value="Color Stone">Color Stone</option>
+                <option value="Gemstone">Gemstone</option>
                 <option value="CZ">CZ</option>
               </select>
             </div>
@@ -464,7 +479,7 @@
 
           <div class="grid-2" style="gap:8px;margin-bottom:12px;">
             <div class="field">
-              <label for="mcShipping">Shipping</label>
+              <label for="mcShipping">Base Shipping (+2000 Gold/Plat)</label>
               <input type="number" id="mcShipping" step="any" min="0" />
             </div>
             <div class="field">
