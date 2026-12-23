@@ -6,7 +6,7 @@ import json
 import os
 import re
 import shutil
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from dotenv import load_dotenv
@@ -34,8 +34,9 @@ from database import (
     order_exists,
     save_order,
     update_order,
+    update_shipping_details,
 )
-from drive_uploader import get_drive_status, upload_order_media
+from drive_uploader import get_drive_status, upload_order_media, upload_shipping_photos
 from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -692,6 +693,168 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def price_calculator():
         return render_template("price_calculator.html")
 
+    SHIPPING_STATUSES = [
+        "CAD",
+        "Production",
+        "Received from Production",
+        "Shipped",
+        "Fake Tracking",
+        "Delivered",
+        "Review",
+    ]
+
+    @app.route("/shipping", methods=["GET"])
+    @login_required
+    def shipping_page():
+        return render_template(
+            "shipping.html",
+            shipping_statuses=SHIPPING_STATUSES,
+        )
+
+    @app.route("/api/orders/<order_id>/shipping", methods=["PATCH", "POST"])
+    @login_required
+    def api_update_shipping(order_id: str):
+        store_cfg, db_path, _upload_dir, pdf_dir = _get_active_store()
+        existing = get_order_by_id(order_id, db_path=db_path)
+        if existing is None:
+            return jsonify({"error": f"Order '{order_id}' not found."}), 404
+
+        payload = request.get_json(silent=True) or {}
+        shipping_statuses_raw = payload.get("shipping_statuses")
+        shipping_status = payload.get("shipping_status")
+        cad_image_no = payload.get("cad_image_no")
+
+        def _normalize_status(val: str) -> str:
+            s = val.strip()
+            return "Fake Tracking" if s == "Fake Shipping" else s
+
+        if shipping_statuses_raw is not None:
+            if not isinstance(shipping_statuses_raw, list):
+                return jsonify({"error": "shipping_statuses must be a list."}), 400
+            cleaned_list: list[str] = []
+            for st in shipping_statuses_raw:
+                cleaned = _normalize_status(str(st))
+                if not cleaned:
+                    continue
+                if cleaned not in SHIPPING_STATUSES:
+                    return jsonify({"error": f"Invalid shipping status '{cleaned}'."}), 400
+                if cleaned not in cleaned_list:
+                    cleaned_list.append(cleaned)
+            shipping_status = ", ".join(cleaned_list)
+        elif shipping_status is not None:
+            cleaned_list = []
+            for part in str(shipping_status).split(","):
+                cleaned = _normalize_status(part)
+                if not cleaned:
+                    continue
+                if cleaned not in SHIPPING_STATUSES:
+                    return jsonify({"error": f"Invalid shipping status '{cleaned}'."}), 400
+                if cleaned not in cleaned_list:
+                    cleaned_list.append(cleaned)
+            shipping_status = ", ".join(cleaned_list)
+
+        if cad_image_no is not None:
+            cad_image_no = str(cad_image_no).strip()
+
+        prev_cad = (existing.get("item") or {}).get("cad_image_no") or ""
+        editor_name = session.get("username") or "User"
+        edited_at_str = datetime.now().strftime("%Y-%m-%d %I:%M %p")
+        updated = update_shipping_details(
+            existing["order_id"],
+            shipping_status=shipping_status,
+            cad_image_no=cad_image_no,
+            edited_by=editor_name,
+            edited_at=edited_at_str,
+            db_path=db_path,
+        )
+
+        # Regenerate PDFs if CAD No. was updated
+        if cad_image_no is not None and cad_image_no != prev_cad:
+            try:
+                workshop_order = get_workshop_order_by_id(existing["order_id"], db_path=db_path)
+                generate_both_order_pdfs(
+                    updated,
+                    workshop_order,
+                    output_dir=pdf_dir,
+                    store_config=store_cfg,
+                )
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("PDF regeneration after CAD update failed: %s", exc)
+
+        return jsonify({"success": True, "order": updated})
+
+    @app.route("/api/orders/<order_id>/shipping-photos", methods=["POST"])
+    @login_required
+    def api_upload_shipping_photos(order_id: str):
+        store_cfg, db_path, upload_dir, _pdf_dir = _get_active_store()
+        existing = get_order_by_id(order_id, db_path=db_path)
+        if existing is None:
+            return jsonify({"error": f"Order '{order_id}' not found."}), 404
+
+        files = [f for f in (request.files.getlist("photos") or request.files.getlist("files")) if f and f.filename]
+        if not files:
+            return jsonify({"error": "Please select at least one product photo to upload."}), 400
+
+        status = get_drive_status()
+        if not status.get("configured"):
+            return jsonify({"error": "Google Drive credentials are not configured yet."}), 400
+
+        safe_order_dir = os.path.join(upload_dir, secure_filename(existing["order_id"]), "shipping_tmp")
+        os.makedirs(safe_order_dir, exist_ok=True)
+        temp_entries: list[dict[str, str]] = []
+        try:
+            for idx, f in enumerate(files, start=1):
+                ext = os.path.splitext(f.filename)[1].lower()
+                if ext not in ALLOWED_IMAGE_EXTENSIONS:
+                    return jsonify({"error": f"Unsupported image file '{f.filename}'. Allowed: jpg, jpeg, png, webp."}), 400
+                safe_name = secure_filename(f.filename) or f"shipping_{idx}{ext}"
+                local_path = os.path.join(safe_order_dir, f"{idx:02d}_{safe_name}")
+                f.save(local_path)
+                temp_entries.append({"local_temp_path": local_path, "filename": safe_name})
+
+            customer_folder_name = (existing.get("customer_name") or "").strip() or existing["order_id"]
+            if store_cfg["key"] == "moren":
+                upload_res = upload_shipping_photos(
+                    customer_folder_name,
+                    temp_entries,
+                    root_folder_id=os.environ.get("MOREN_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                )
+            elif store_cfg["key"] == "prideaux":
+                upload_res = upload_shipping_photos(
+                    customer_folder_name,
+                    temp_entries,
+                    root_folder_id=os.environ.get("PRIDEAUX_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                )
+            else:
+                upload_res = upload_shipping_photos(customer_folder_name, temp_entries)
+
+            updated = update_shipping_details(
+                existing["order_id"],
+                shipping_drive_folder_link=upload_res["drive_folder_link"],
+                edited_by=session.get("username") or "User",
+                edited_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"),
+                db_path=db_path,
+            )
+            return jsonify(
+                {
+                    "success": True,
+                    "drive_folder_link": upload_res["drive_folder_link"],
+                    "uploaded_files": upload_res["uploaded_files"],
+                    "order": updated,
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            return jsonify({"error": f"Google Drive upload failed: {exc}"}), 500
+        finally:
+            for entry in temp_entries:
+                try:
+                    if os.path.isfile(entry["local_temp_path"]):
+                        os.remove(entry["local_temp_path"])
+                except OSError:
+                    pass
+
     @app.route("/api/drive-status", methods=["GET"])
     @login_required
     def api_drive_status():
@@ -936,6 +1099,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "special_requirements": special_requirements,
                 "stone_details": cleaned_stones,
             },
+            edited_by=session.get("username") or "User",
+            edited_at=datetime.now().strftime("%Y-%m-%d %I:%M %p"),
             db_path=db_path,
         )
 
@@ -1208,6 +1373,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "factory_name": factory_name,
                 "person_name": person_name,
                 "drive_folder_link": drive_folder_link,
+                "last_edited_by": session.get("username") or "User",
+                "last_edited_at": datetime.now().strftime("%Y-%m-%d %I:%M %p"),
             },
             item_data={
                 "product_type": product_type,

@@ -68,6 +68,10 @@ def init_db(db_path: str | None = None) -> str:
                 factory_name TEXT,
                 person_name TEXT,
                 drive_folder_link TEXT,
+                shipping_status TEXT,
+                shipping_drive_folder_link TEXT,
+                last_edited_by TEXT,
+                last_edited_at TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -116,6 +120,10 @@ def init_db(db_path: str | None = None) -> str:
                 "factory_name": "TEXT",
                 "person_name": "TEXT",
                 "drive_folder_link": "TEXT",
+                "shipping_status": "TEXT",
+                "shipping_drive_folder_link": "TEXT",
+                "last_edited_by": "TEXT",
+                "last_edited_at": "TEXT",
             },
         )
         _ensure_columns(
@@ -169,8 +177,9 @@ def save_order(
             INSERT INTO orders (
                 order_id, customer_name, mobile_number, email, living_address,
                 dispatch_date, order_placing_date, factory_receiving_date,
-                factory_name, person_name, drive_folder_link
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                factory_name, person_name, drive_folder_link,
+                last_edited_by, last_edited_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -184,6 +193,8 @@ def save_order(
                 (order_data.get("factory_name") or "").strip() or None,
                 (order_data.get("person_name") or "").strip() or None,
                 (order_data.get("drive_folder_link") or "").strip() or None,
+                (order_data.get("last_edited_by") or "").strip() or None,
+                (order_data.get("last_edited_at") or "").strip() or None,
             ),
         )
 
@@ -258,7 +269,9 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
             """
             SELECT order_id, customer_name, mobile_number, email, living_address,
                    dispatch_date, order_placing_date, factory_receiving_date,
-                   factory_name, person_name, drive_folder_link, created_at
+                   factory_name, person_name, drive_folder_link,
+                   shipping_status, shipping_drive_folder_link,
+                   last_edited_by, last_edited_at, created_at
             FROM orders
             WHERE LOWER(order_id) = LOWER(?)
             LIMIT 1
@@ -348,6 +361,8 @@ def update_order(
     order_id: str,
     order_data: dict[str, Any],
     item_data: dict[str, Any],
+    edited_by: str | None = None,
+    edited_at: str | None = None,
     db_path: str | None = None,
 ) -> dict[str, Any] | None:
     """Update an existing order and its primary item specification atomically."""
@@ -375,7 +390,9 @@ def update_order(
                 factory_receiving_date = ?,
                 factory_name = ?,
                 person_name = ?,
-                drive_folder_link = COALESCE(?, drive_folder_link)
+                drive_folder_link = COALESCE(?, drive_folder_link),
+                last_edited_by = COALESCE(?, last_edited_by),
+                last_edited_at = COALESCE(?, last_edited_at)
             WHERE order_id = ?
             """,
             (
@@ -389,6 +406,8 @@ def update_order(
                 (order_data.get("factory_name") or "").strip() or None,
                 (order_data.get("person_name") or "").strip() or None,
                 (order_data.get("drive_folder_link") or "").strip() or None,
+                (edited_by or "").strip() or None,
+                (edited_at or "").strip() or None,
                 canonical_id,
             ),
         )
@@ -502,6 +521,11 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
             o.dispatch_date,
             o.order_placing_date,
             o.factory_receiving_date,
+            o.drive_folder_link,
+            o.shipping_status,
+            o.shipping_drive_folder_link,
+            o.last_edited_by,
+            o.last_edited_at,
             o.created_at,
             oi.product_type,
             oi.product_sku,
@@ -544,6 +568,18 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
 
     with get_connection(db_path) as conn:
         rows = conn.execute(base_sql, params).fetchall()
+        media_rows = conn.execute(
+            """
+            SELECT order_id, local_temp_path, drive_view_link
+            FROM order_media
+            WHERE media_type = 'image'
+            ORDER BY id ASC
+            """
+        ).fetchall()
+
+    images_by_order: dict[str, list[dict[str, Any]]] = {}
+    for m in media_rows:
+        images_by_order.setdefault(m["order_id"], []).append(dict(m))
 
     results: list[dict[str, Any]] = []
     for row in rows:
@@ -551,8 +587,72 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         record["created_at"] = str(record["created_at"]) if record.get("created_at") else None
         record["dispatch_date"] = str(record["dispatch_date"]) if record.get("dispatch_date") else None
         record["stone_details"] = _parse_stones(record.get("stone_details_json"))
+
+        order_imgs = images_by_order.get(record["order_id"], [])
+        has_explicit_slots = any(
+            os.path.basename(img.get("local_temp_path") or "").startswith(("main_", "extra_"))
+            for img in order_imgs
+        )
+        chosen_img = None
+        if has_explicit_slots:
+            for img in order_imgs:
+                if os.path.basename(img.get("local_temp_path") or "").startswith("main_"):
+                    chosen_img = img
+                    break
+        elif order_imgs:
+            chosen_img = order_imgs[0]
+
+        main_image_url = None
+        if chosen_img:
+            local_path = chosen_img.get("local_temp_path") or ""
+            if local_path and os.path.isfile(local_path):
+                main_image_url = f"/uploads/{record['order_id']}/{os.path.basename(local_path)}"
+            elif chosen_img.get("drive_view_link"):
+                main_image_url = chosen_img["drive_view_link"]
+        record["main_image_url"] = main_image_url
+
         results.append(record)
     return results
+
+
+def update_shipping_details(
+    order_id: str,
+    shipping_status: str | None = None,
+    cad_image_no: str | None = None,
+    shipping_drive_folder_link: str | None = None,
+    edited_by: str | None = None,
+    edited_at: str | None = None,
+    db_path: str | None = None,
+) -> dict[str, Any] | None:
+    """Update shipping status, CAD number, and/or shipping Drive folder link for an order."""
+    existing = get_order_by_id(order_id, db_path=db_path)
+    if existing is None:
+        return None
+    canonical_id = existing["order_id"]
+
+    with get_connection(db_path) as conn:
+        if shipping_status is not None:
+            conn.execute(
+                "UPDATE orders SET shipping_status = ? WHERE order_id = ?",
+                (shipping_status.strip() or None, canonical_id),
+            )
+        if shipping_drive_folder_link is not None:
+            conn.execute(
+                "UPDATE orders SET shipping_drive_folder_link = ? WHERE order_id = ?",
+                (shipping_drive_folder_link.strip() or None, canonical_id),
+            )
+        if cad_image_no is not None:
+            conn.execute(
+                "UPDATE order_items SET cad_image_no = ? WHERE order_id = ?",
+                (cad_image_no.strip() or None, canonical_id),
+            )
+        if edited_by or edited_at:
+            conn.execute(
+                "UPDATE orders SET last_edited_by = COALESCE(?, last_edited_by), last_edited_at = COALESCE(?, last_edited_at) WHERE order_id = ?",
+                ((edited_by or "").strip() or None, (edited_at or "").strip() or None, canonical_id),
+            )
+
+    return get_order_by_id(canonical_id, db_path=db_path)
 
 
 def delete_order(order_id: str, db_path: str | None = None) -> dict[str, Any] | None:

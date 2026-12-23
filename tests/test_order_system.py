@@ -1474,3 +1474,123 @@ def test_no_auto_download_drive_folder_qr_half_a4_and_bulk_workpdf(app_client, m
     assert bulk_resp.status_code == 200
     assert bulk_resp.mimetype == "application/pdf"
     assert bulk_resp.data[:5] == b"%PDF-"
+
+
+def test_shipping_tracker_statuses_cad_and_drive_photos(app_client, monkeypatch):
+    client, _app, db_path, _pdf_dir = app_client
+    png_bytes = _make_png_bytes((20, 120, 90))
+
+    resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "SHIP01",
+            "customer_name": "Priya Patel",
+            "dispatch_date": "2027-01-15",
+            "product_type": "Ring",
+            "product_sku": "SKU-SHIP-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6",
+            "main_image": (io.BytesIO(png_bytes), "hero_ship.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+
+    # 1. Shipping page & sidebar link render properly
+    ship_page = client.get("/shipping")
+    assert ship_page.status_code == 200
+    ship_html = ship_page.get_data(as_text=True)
+    assert "Shipping &amp; Production Tracker" in ship_html
+    assert "shipping.js" in ship_html
+    assert 'href="/shipping"' in ship_html
+
+    # 2. /api/orders returns main_image_url for the 75x75 thumbnail
+    orders_data = client.get("/api/orders").get_json()
+    ship_order = next(o for o in orders_data["orders"] if o["order_id"] == "SHIP01")
+    assert ship_order["main_image_url"] == "/uploads/SHIP01/main_01_hero_ship.png"
+    assert ship_order["shipping_status"] is None
+
+    # 3. Set CAD No. + CAD status, then cycle through all shipping statuses
+    cad_resp = client.patch(
+        "/api/orders/SHIP01/shipping",
+        json={"cad_image_no": "CAD-7788", "shipping_status": "CAD"},
+    )
+    assert cad_resp.status_code == 200
+    cad_order = cad_resp.get_json()["order"]
+    assert cad_order["shipping_status"] == "CAD"
+    assert cad_order["item"]["cad_image_no"] == "CAD-7788"
+
+    for next_status in [
+        "Production",
+        "Received from Production",
+        "Shipped",
+        "Fake Tracking",
+        "Delivered",
+        "Review",
+    ]:
+        st_resp = client.patch("/api/orders/SHIP01/shipping", json={"shipping_status": next_status})
+        assert st_resp.status_code == 200
+        assert st_resp.get_json()["order"]["shipping_status"] == next_status
+
+    bad_resp = client.patch("/api/orders/SHIP01/shipping", json={"shipping_status": "UnknownStatus"})
+    assert bad_resp.status_code == 400
+
+    # 4. Upload shipping photos to Drive under customer name folder
+    captured_calls = {}
+    monkeypatch.setattr("app.get_drive_status", lambda: {"configured": True, "mode": "service_account", "detail": "ok"})
+
+    def fake_upload_shipping_photos(customer_name, file_entries, **_kwargs):
+        captured_calls["customer_name"] = customer_name
+        captured_calls["count"] = len(file_entries)
+        return {
+            "drive_folder_id": "cust_folder_123",
+            "drive_folder_link": "https://drive.google.com/drive/folders/cust_folder_123",
+            "uploaded_files": [
+                {
+                    "filename": e["filename"],
+                    "drive_file_id": f"file_{i}",
+                    "drive_view_link": f"https://drive.google.com/file/d/file_{i}/view",
+                }
+                for i, e in enumerate(file_entries, start=1)
+            ],
+        }
+
+    monkeypatch.setattr("app.upload_shipping_photos", fake_upload_shipping_photos)
+
+    photo_resp = client.post(
+        "/api/orders/SHIP01/shipping-photos",
+        data={
+            "photos": [
+                (io.BytesIO(png_bytes), "finished_1.png"),
+                (io.BytesIO(png_bytes), "finished_2.png"),
+            ]
+        },
+        content_type="multipart/form-data",
+    )
+    assert photo_resp.status_code == 200
+    photo_json = photo_resp.get_json()
+    assert photo_json["success"] is True
+    assert photo_json["drive_folder_link"] == "https://drive.google.com/drive/folders/cust_folder_123"
+    assert captured_calls["customer_name"] == "Priya Patel"
+    assert captured_calls["count"] == 2
+
+    saved_after = get_order_by_id("SHIP01", db_path=db_path)
+    assert saved_after["shipping_drive_folder_link"] == "https://drive.google.com/drive/folders/cust_folder_123"
+    assert saved_after["shipping_status"] == "Review"
+    assert saved_after["last_edited_by"] is not None
+    assert saved_after["last_edited_at"] is not None
+
+    # 5. Order History page displays CAD No. column, Edit/Save controls, 24h reminder, highlighted dates, and edit audit
+    orders_html = client.get("/orders").get_data(as_text=True)
+    assert "CAD No." in orders_html
+    assert "Order &amp; Dispatch Date" in orders_html
+    assert "CAD-7788" in orders_html
+    assert "history-cad-edit-btn" in orders_html
+    assert "order-date-pill" in orders_html
+    assert "dispatch-date-pill" in orders_html
+    assert "history-edit-audit" in orders_html
+    assert saved_after["last_edited_by"] in orders_html
+    ship_js_latest = client.get("/static/js/shipping.js").get_data(as_text=True)
+    assert "shipping-edit-audit" in ship_js_latest

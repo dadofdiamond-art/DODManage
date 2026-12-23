@@ -486,6 +486,10 @@ body.sidebar-collapsed .app-main {
   align-items: start;
 }
 
+.orders-layout > * {
+  min-width: 0;
+}
+
 .orders-filter-aside {
   position: sticky;
   top: 82px;
@@ -566,6 +570,7 @@ body.sidebar-collapsed .app-main {
 }
 
 @media (max-width: 720px) {
+
   .grid-2,
   .grid-3 {
     grid-template-columns: 1fr;
@@ -1025,7 +1030,7 @@ table.data-table tr:hover td {
   }
 
   .orders-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .orders-filter-aside {

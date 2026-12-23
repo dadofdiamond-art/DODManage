@@ -59,11 +59,50 @@
       .replace(/'/g, "&#39;");
   }
 
+  function computeHistoryCadReminder(o) {
+    if (String(o.cad_image_no || "").trim()) return null;
+    let createdMs = NaN;
+    if (o.created_at) {
+      const normalized = String(o.created_at).replace(" ", "T");
+      createdMs = Date.parse(normalized.endsWith("Z") ? normalized : `${normalized}Z`);
+      if (Number.isNaN(createdMs)) createdMs = Date.parse(String(o.created_at));
+    } else if (o.order_placing_date) {
+      createdMs = Date.parse(`${o.order_placing_date}T00:00:00`);
+    }
+    if (Number.isNaN(createdMs)) return { text: "24h CAD Reminder", overdue: false };
+    const remMs = createdMs + 24 * 60 * 60 * 1000 - Date.now();
+    if (remMs <= 0) return { text: "24h CAD Overdue!", overdue: true };
+    const hrs = Math.floor(remMs / 3600000);
+    const mins = Math.floor((remMs % 3600000) / 60000);
+    return { text: `24h CAD (${hrs}h ${mins}m left)`, overdue: false };
+  }
+
+  function renderCadCellHtml(o) {
+    const cadVal = String(o.cad_image_no || "").trim();
+    if (cadVal) {
+      return `
+        <div class="history-cad-wrap">
+          <span class="cad-saved-pill">${escapeHtml(cadVal)}</span>
+          <button type="button" class="btn btn-outline btn-xs history-cad-edit-btn" data-order-id="${escapeHtml(o.order_id)}" data-cad="${escapeHtml(cadVal)}">Edit</button>
+        </div>
+      `;
+    }
+    const rem = computeHistoryCadReminder(o);
+    const remHtml = rem ? `<span class="cad-reminder-badge ${rem.overdue ? "overdue" : ""}">${escapeHtml(rem.text)}</span>` : "";
+    return `
+      <div class="history-cad-wrap">
+        <input type="text" class="history-cad-input" placeholder="CAD No." value="" aria-label="CAD No for ${escapeHtml(o.order_id)}" />
+        <button type="button" class="btn btn-primary btn-xs history-cad-save-btn" data-order-id="${escapeHtml(o.order_id)}">Save</button>
+        ${remHtml}
+      </div>
+    `;
+  }
+
   function renderTableRows(orders) {
     if (!orders.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="8" style="text-align:center;padding:28px;color:#6b7280;">
+          <td colspan="9" style="text-align:center;padding:28px;color:#6b7280;">
             No matching orders found.
           </td>
         </tr>`;
@@ -74,11 +113,14 @@
     tbody.innerHTML = orders
       .map(
         (o) => `
-      <tr>
+      <tr data-order-id="${escapeHtml(o.order_id)}" data-created-at="${escapeHtml(o.created_at || "")}">
         <td>
           <input type="checkbox" class="order-select-cb" value="${escapeHtml(o.order_id)}" aria-label="Select ${escapeHtml(o.order_id)}" />
         </td>
-        <td><span class="order-id-pill">${escapeHtml(o.order_id)}</span></td>
+        <td>
+          <span class="order-id-pill">${escapeHtml(o.order_id)}</span>
+          ${o.last_edited_by ? `<div class="history-edit-audit">Edited by <strong>${escapeHtml(o.last_edited_by)}</strong>${o.last_edited_at ? `<br /><span>${escapeHtml(o.last_edited_at)}</span>` : ""}</div>` : ""}
+        </td>
         <td>
           <strong>${escapeHtml(o.customer_name)}</strong><br />
           <span class="hint">${escapeHtml(o.mobile_number || "No mobile")}</span>
@@ -91,7 +133,11 @@
           ${escapeHtml(o.metal_option)} (${escapeHtml(o.metal_tone)})<br />
           <span class="hint">${escapeHtml(o.size_or_closure)}</span>
         </td>
-        <td>${escapeHtml(o.dispatch_date || "—")}</td>
+        <td class="history-cad-cell">${renderCadCellHtml(o)}</td>
+        <td>
+          <div><span class="date-highlight-pill order-date-pill">Order: ${escapeHtml(o.order_placing_date || "—")}</span></div>
+          <div><span class="date-highlight-pill dispatch-date-pill">Dispatch: ${escapeHtml(o.dispatch_date || "—")}</span></div>
+        </td>
         <td>${o.image_count} img &bull; ${o.video_count} vid</td>
         <td>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -165,7 +211,10 @@
 
         return `
           <tr>
-            <td><span class="order-id-pill">${escapeHtml(o.order_id)}</span></td>
+            <td>
+          <span class="order-id-pill">${escapeHtml(o.order_id)}</span>
+          ${o.last_edited_by ? `<div class="history-edit-audit">Edited by <strong>${escapeHtml(o.last_edited_by)}</strong>${o.last_edited_at ? `<br /><span>${escapeHtml(o.last_edited_at)}</span>` : ""}</div>` : ""}
+        </td>
             <td><strong>${escapeHtml(o.customer_name)}</strong></td>
             <td>${centerHtml}</td>
             <td>${sideHtml}</td>
@@ -416,7 +465,73 @@
     }
   }
 
-  tbody.addEventListener("click", (e) => {
+  tbody.addEventListener("click", async (e) => {
+    const cadEditBtn = e.target.closest(".history-cad-edit-btn");
+    if (cadEditBtn) {
+      const cell = cadEditBtn.closest(".history-cad-cell");
+      const orderId = cadEditBtn.dataset.orderId;
+      const prevCad = cadEditBtn.dataset.cad || "";
+      if (cell) {
+        cell.innerHTML = `
+          <div class="history-cad-wrap">
+            <input type="text" class="history-cad-input" placeholder="CAD No." value="${escapeHtml(prevCad)}" aria-label="CAD No for ${escapeHtml(orderId)}" />
+            <button type="button" class="btn btn-primary btn-xs history-cad-save-btn" data-order-id="${escapeHtml(orderId)}">Save</button>
+          </div>
+        `;
+        const inp = cell.querySelector(".history-cad-input");
+        if (inp) inp.focus();
+      }
+      return;
+    }
+
+    const cadSaveBtn = e.target.closest(".history-cad-save-btn");
+    if (cadSaveBtn) {
+      const cell = cadSaveBtn.closest(".history-cad-cell");
+      const row = cadSaveBtn.closest("tr");
+      const orderId = cadSaveBtn.dataset.orderId;
+      const inp = cell ? cell.querySelector(".history-cad-input") : null;
+      const cadVal = inp ? inp.value.trim() : "";
+      cadSaveBtn.disabled = true;
+      try {
+        const resp = await fetch(`/api/orders/${encodeURIComponent(orderId)}/shipping`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cad_image_no: cadVal })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showOrdersAlert("error", data.error || "Failed to save CAD No.");
+          cadSaveBtn.disabled = false;
+          return;
+        }
+        const savedCad = (data.order && data.order.item && data.order.item.cad_image_no) || "";
+        if (cell) {
+          cell.innerHTML = renderCadCellHtml({
+            order_id: orderId,
+            cad_image_no: savedCad,
+            created_at: row ? row.dataset.createdAt : ""
+          });
+        }
+        if (row && data.order && data.order.last_edited_by) {
+          const idCell = row.children[1];
+          if (idCell) {
+            let auditEl = idCell.querySelector(".history-edit-audit");
+            if (!auditEl) {
+              auditEl = document.createElement("div");
+              auditEl.className = "history-edit-audit";
+              idCell.appendChild(auditEl);
+            }
+            auditEl.innerHTML = `Edited by <strong>${escapeHtml(data.order.last_edited_by)}</strong>${data.order.last_edited_at ? `<br /><span>${escapeHtml(data.order.last_edited_at)}</span>` : ""}`;
+          }
+        }
+        showOrdersAlert("success", `CAD No. updated for "${orderId}".`);
+      } catch (_err) {
+        showOrdersAlert("error", "Network error while saving CAD No.");
+        cadSaveBtn.disabled = false;
+      }
+      return;
+    }
+
     const viewBtn = e.target.closest(".view-order-btn");
     if (viewBtn) {
       openOrderModal(viewBtn.dataset.orderId);

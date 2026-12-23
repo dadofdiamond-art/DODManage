@@ -275,6 +275,63 @@ def upload_order_media(
     return uploaded_results
 
 
+def upload_shipping_photos(
+    customer_name: str,
+    file_entries: list[dict[str, str]],
+    root_folder_id: str | None = None,
+    root_folder_name: str | None = None,
+    service: Any | None = None,
+) -> dict[str, Any]:
+    """Create a Customer Name subfolder in Drive, upload shipping photos, and return folder & file links."""
+    if not file_entries:
+        return {"drive_folder_id": None, "drive_folder_link": None, "uploaded_files": []}
+
+    drive_service = service or get_drive_service()
+    if root_folder_id:
+        effective_root_id = root_folder_id
+    elif root_folder_name:
+        effective_root_id = None
+    else:
+        effective_root_id = os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
+    effective_root_name = root_folder_name or os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_NAME", "DOD_Order_Media")
+
+    if not effective_root_id:
+        effective_root_id = get_or_create_folder(drive_service, effective_root_name)
+
+    folder_name = (customer_name or "").strip() or "Customer_Photos"
+    customer_folder_id = get_or_create_folder(drive_service, folder_name, parent_id=effective_root_id)
+    drive_service.permissions().create(
+        fileId=customer_folder_id,
+        body={"type": "anyone", "role": "reader"},
+        supportsAllDrives=True,
+    ).execute()
+
+    uploaded_files: list[dict[str, Any]] = []
+    for entry in file_entries:
+        local_path = entry["local_temp_path"]
+        filename = entry.get("filename") or os.path.basename(local_path)
+        upload_info = upload_file_to_folder(
+            drive_service,
+            local_path=local_path,
+            folder_id=customer_folder_id,
+            filename=filename,
+            make_public=True,
+        )
+        uploaded_files.append(
+            {
+                "filename": filename,
+                "drive_file_id": upload_info["drive_file_id"],
+                "drive_view_link": upload_info["drive_view_link"],
+            }
+        )
+
+    return {
+        "drive_folder_id": customer_folder_id,
+        "drive_folder_link": f"https://drive.google.com/drive/folders/{customer_folder_id}",
+        "uploaded_files": uploaded_files,
+    }
+
+
 def upload_backup_file(
     local_db_path: str,
     backup_filename: str | None = None,

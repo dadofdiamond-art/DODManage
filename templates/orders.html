@@ -6,6 +6,86 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ active_store.name }} — Orders History</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <style>
+    .date-highlight-pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 3px;
+      white-space: nowrap;
+    }
+
+    .order-date-pill {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #93c5fd;
+    }
+
+    .dispatch-date-pill {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+
+    .history-cad-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .history-cad-input {
+      width: 105px;
+      padding: 4px 7px;
+      border: 1px solid var(--border, #d1d5db);
+      border-radius: 6px;
+      font-size: 12.5px;
+    }
+
+    .cad-saved-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .cad-reminder-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #ffedd5;
+      color: #9a3412;
+      border: 1px solid #fdba74;
+    }
+
+    .cad-reminder-badge.overdue {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fca5a5;
+    }
+
+    .btn-xs {
+      padding: 3px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+
+    .history-edit-audit {
+      margin-top: 5px;
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.25;
+    }
+  </style>
 </head>
 
 <body class="{{ active_store.theme_class }}">
@@ -46,19 +126,28 @@
                   <th>Customer</th>
                   <th>Product &amp; SKU</th>
                   <th>Metal &amp; Size</th>
-                  <th>Dispatch Date</th>
+                  <th>CAD No.</th>
+                  <th>Order &amp; Dispatch Date</th>
                   <th>Media</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="ordersTableBody">
                 {% for order in orders %}
-                <tr>
+                <tr data-order-id="{{ order.order_id }}" data-created-at="{{ order.created_at or '' }}">
                   <td>
                     <input type="checkbox" class="order-select-cb" value="{{ order.order_id }}"
                       aria-label="Select {{ order.order_id }}" />
                   </td>
-                  <td><span class="order-id-pill">{{ order.order_id }}</span></td>
+                  <td>
+                    <span class="order-id-pill">{{ order.order_id }}</span>
+                    {% if order.last_edited_by %}
+                    <div class="history-edit-audit">
+                      Edited by <strong>{{ order.last_edited_by }}</strong>
+                      {% if order.last_edited_at %}<br /><span>{{ order.last_edited_at }}</span>{% endif %}
+                    </div>
+                    {% endif %}
+                  </td>
                   <td>
                     <strong>{{ order.customer_name }}</strong><br />
                     <span class="hint">{{ order.mobile_number or "No mobile" }}</span>
@@ -71,7 +160,22 @@
                     {{ order.metal_option }} ({{ order.metal_tone }})<br />
                     <span class="hint">{{ order.size_or_closure }}</span>
                   </td>
-                  <td>{{ order.dispatch_date or "—" }}</td>
+                  <td class="history-cad-cell">
+                    <div class="history-cad-wrap">
+                      {% if order.cad_image_no %}
+                        <span class="cad-saved-pill">{{ order.cad_image_no }}</span>
+                        <button type="button" class="btn btn-outline btn-xs history-cad-edit-btn" data-order-id="{{ order.order_id }}" data-cad="{{ order.cad_image_no }}">Edit</button>
+                      {% else %}
+                        <input type="text" class="history-cad-input" placeholder="CAD No." value="" aria-label="CAD No for {{ order.order_id }}" />
+                        <button type="button" class="btn btn-primary btn-xs history-cad-save-btn" data-order-id="{{ order.order_id }}">Save</button>
+                        <span class="cad-reminder-badge">24h CAD Reminder</span>
+                      {% endif %}
+                    </div>
+                  </td>
+                  <td>
+                    <div><span class="date-highlight-pill order-date-pill">Order: {{ order.order_placing_date or "—" }}</span></div>
+                    <div><span class="date-highlight-pill dispatch-date-pill">Dispatch: {{ order.dispatch_date or "—" }}</span></div>
+                  </td>
                   <td>
                     <span>{{ order.image_count }} img</span> &bull;
                     <span>{{ order.video_count }} vid</span>
@@ -99,7 +203,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                  <td colspan="8" style="text-align: center; padding: 28px; color: #6b7280;">
+                  <td colspan="9" style="text-align: center; padding: 28px; color: #6b7280;">
                     No orders found.
                   </td>
                 </tr>
@@ -125,7 +229,15 @@
               <tbody id="stoneSummaryBody">
                 {% for order in orders %}
                 <tr>
-                  <td><span class="order-id-pill">{{ order.order_id }}</span></td>
+                  <td>
+                    <span class="order-id-pill">{{ order.order_id }}</span>
+                    {% if order.last_edited_by %}
+                    <div class="history-edit-audit">
+                      Edited by <strong>{{ order.last_edited_by }}</strong>
+                      {% if order.last_edited_at %}<br /><span>{{ order.last_edited_at }}</span>{% endif %}
+                    </div>
+                    {% endif %}
+                  </td>
                   <td><strong>{{ order.customer_name }}</strong></td>
                   <td>
                     {% set ns = namespace(found=false) %}

@@ -104,9 +104,13 @@
       grid-template-columns: minmax(0, 1fr) 280px;
     }
 
+    .price-calc-layout > * {
+      min-width: 0;
+    }
+
     @media (max-width: 960px) {
       .price-calc-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .calc-form-table {
         table-layout: auto;
