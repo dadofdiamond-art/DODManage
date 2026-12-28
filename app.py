@@ -6,6 +6,9 @@ import json
 import os
 import re
 import shutil
+import threading
+import time
+import urllib.parse
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -38,6 +41,14 @@ from database import (
 )
 from drive_uploader import get_drive_status, upload_order_media, upload_shipping_photos
 from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
+from whatsapp_reminders import (
+    evaluate_due_reminders,
+    load_reminder_logs,
+    load_whatsapp_config,
+    process_store_reminders,
+    save_whatsapp_config,
+    send_whatsapp_message,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -387,6 +398,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         os.environ.get("PRIDEAUX_PDF_DIR")
         or os.path.join(os.path.dirname(dod_pdf), f"prideaux_{os.path.basename(dod_pdf)}"),
     )
+    app.config.setdefault(
+        "WHATSAPP_CONFIG_PATH",
+        os.path.join(os.path.dirname(dod_db), "whatsapp_config.json"),
+    )
+    app.config.setdefault(
+        "WHATSAPP_LOG_PATH",
+        os.path.join(os.path.dirname(dod_db), "whatsapp_logs.json"),
+    )
 
     os.makedirs(app.config["UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["PDF_DIR"], exist_ok=True)
@@ -710,6 +729,76 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "shipping.html",
             shipping_statuses=SHIPPING_STATUSES,
         )
+
+    def _all_store_dbs() -> list[tuple[str, str]]:
+        return [
+            (STORES["dod"]["name"], app.config["DB_PATH"]),
+            (STORES["moren"]["name"], app.config["MOREN_DB_PATH"]),
+            (STORES["prideaux"]["name"], app.config["PRIDEAUX_DB_PATH"]),
+        ]
+
+    @app.route("/api/whatsapp-reminders/config", methods=["GET", "POST"])
+    @login_required
+    def api_whatsapp_reminders_config():
+        cfg_path = app.config["WHATSAPP_CONFIG_PATH"]
+        log_path = app.config["WHATSAPP_LOG_PATH"]
+        if request.method == "POST":
+            payload = request.get_json(silent=True) or {}
+            saved = save_whatsapp_config(payload, cfg_path)
+            return jsonify({"success": True, "config": saved})
+
+        cfg = load_whatsapp_config(cfg_path)
+        logs = load_reminder_logs(log_path)
+        due: list[dict[str, Any]] = []
+        dispatch_hour = int(cfg.get("dispatch_hour", 17))
+        for store_name, store_db in _all_store_dbs():
+            due.extend(
+                evaluate_due_reminders(
+                    list_all_orders(db_path=store_db),
+                    store_name,
+                    dispatch_hour=dispatch_hour,
+                )
+            )
+        return jsonify({"config": cfg, "due": due, "logs": logs})
+
+    @app.route("/api/whatsapp-reminders/run", methods=["POST"])
+    @login_required
+    def api_whatsapp_reminders_run():
+        cfg_path = app.config["WHATSAPP_CONFIG_PATH"]
+        log_path = app.config["WHATSAPP_LOG_PATH"]
+        result = process_store_reminders(_all_store_dbs(), cfg_path, log_path)
+        logs = load_reminder_logs(log_path)
+        return jsonify({"success": True, **result, "logs": logs})
+
+    @app.route("/api/whatsapp-reminders/test", methods=["POST"])
+    @login_required
+    def api_whatsapp_reminders_test():
+        cfg = load_whatsapp_config(app.config["WHATSAPP_CONFIG_PATH"])
+        store_cfg, _db, _up, _pdf = _get_active_store()
+        sample_msg = (
+            f"*WhatsApp Reminder Test*\n"
+            f"Store: {store_cfg['name']}\n"
+            f"Status: Connected and ready for 24h CAD & 5 PM Dispatch reminders."
+        )
+        ok, detail = send_whatsapp_message(sample_msg, cfg)
+        wa_link = f"https://wa.me/?text={urllib.parse.quote(sample_msg)}"
+        return jsonify({"success": ok, "detail": detail, "message": sample_msg, "wa_link": wa_link})
+
+    if not app.config.get("TESTING") and not app.config.get("DISABLE_REMINDER_THREAD"):
+        def _reminder_loop() -> None:
+            while True:
+                try:
+                    process_store_reminders(
+                        _all_store_dbs(),
+                        app.config["WHATSAPP_CONFIG_PATH"],
+                        app.config["WHATSAPP_LOG_PATH"],
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("WhatsApp reminder loop error: %s", exc)
+                time.sleep(60)
+
+        t = threading.Thread(target=_reminder_loop, name="whatsapp-reminder-loop", daemon=True)
+        t.start()
 
     @app.route("/api/orders/<order_id>/shipping", methods=["PATCH", "POST"])
     @login_required

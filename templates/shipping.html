@@ -471,6 +471,67 @@
       margin-top: 2px;
     }
 
+    .wa-reminder-panel {
+      background: #f8fafc;
+      border: 1px solid var(--border, #cbd5e1);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .wa-reminder-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .wa-reminder-grid label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+
+    .wa-reminder-grid input,
+    .wa-reminder-grid select {
+      width: 100%;
+      padding: 6px 9px;
+      border: 1px solid var(--border, #cbd5e1);
+      border-radius: 6px;
+      font-size: 13px;
+      background: #ffffff;
+    }
+
+    .wa-reminder-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .wa-reminder-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .wa-reminder-item {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+    }
+
     @media (max-width: 900px) {
       .shipping-order-card {
         grid-template-columns: 1fr;
@@ -514,8 +575,52 @@
         <div class="shipping-toolbar">
           <input type="text" id="shippingSearchInput" placeholder="Search by Order No. or Customer Name..."
             autocomplete="off" />
+          <button type="button" id="waReminderToggleBtn" class="btn btn-outline">
+            WhatsApp Reminders <span id="waDueCountBadge" class="order-id-pill" style="margin-left:4px;">0</span>
+          </button>
           <button type="button" id="clearStatusFilterBtn" class="btn btn-outline">Clear Filters</button>
           <button type="button" id="shippingRefreshBtn" class="btn btn-outline">Refresh</button>
+        </div>
+
+        <div id="whatsappReminderPanel" class="wa-reminder-panel hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <strong style="font-size:14px;">Automatic WhatsApp Group Reminders (24h No CAD Image &amp; 1-Day Dispatch at 5 PM)</strong>
+            <span class="hint" style="font-size:12px;">Checks every minute automatically across all stores.</span>
+          </div>
+          <div class="wa-reminder-grid">
+            <div>
+              <label for="waProvider">Provider</label>
+              <select id="waProvider">
+                <option value="webhook">Webhook / n8n / Make</option>
+                <option value="greenapi">Green-API (WhatsApp Group)</option>
+                <option value="ultramsg">UltraMsg (WhatsApp Group)</option>
+              </select>
+            </div>
+            <div>
+              <label for="waApiUrl">API / Webhook URL</label>
+              <input type="text" id="waApiUrl" placeholder="https://api.green-api.com/..." />
+            </div>
+            <div>
+              <label for="waGroupId">Group ID / Chat ID</label>
+              <input type="text" id="waGroupId" placeholder="120363...@g.us" />
+            </div>
+            <div>
+              <label for="waApiToken">API Token (Optional)</label>
+              <input type="password" id="waApiToken" placeholder="Token / Bearer" />
+            </div>
+            <div>
+              <label for="waDispatchHour">Dispatch Reminder Hour (0-23)</label>
+              <input type="number" id="waDispatchHour" min="0" max="23" value="17" />
+            </div>
+          </div>
+          <div class="wa-reminder-actions">
+            <button type="button" id="waSaveConfigBtn" class="btn btn-primary btn-xs">Save Settings</button>
+            <button type="button" id="waRunNowBtn" class="btn btn-outline btn-xs">Check &amp; Send Due Now</button>
+            <button type="button" id="waTestBtn" class="btn btn-outline btn-xs">Send Test</button>
+          </div>
+          <div id="waReminderList" class="wa-reminder-list">
+            <span class="hint">No due reminders right now.</span>
+          </div>
         </div>
 
         <div id="shippingStatusFilterBar" class="shipping-multi-filter" aria-label="All Statuses multi-select filter">
@@ -541,7 +646,7 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/shipping.js', v='9') }}"></script>
+  <script src="{{ url_for('static', filename='js/shipping.js', v='10') }}"></script>
 </body>
 
 </html>

@@ -102,7 +102,7 @@
     if (!orders.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="9" style="text-align:center;padding:28px;color:#6b7280;">
+          <td colspan="10" style="text-align:center;padding:28px;color:#6b7280;">
             No matching orders found.
           </td>
         </tr>`;
@@ -116,6 +116,13 @@
       <tr data-order-id="${escapeHtml(o.order_id)}" data-created-at="${escapeHtml(o.created_at || "")}">
         <td>
           <input type="checkbox" class="order-select-cb" value="${escapeHtml(o.order_id)}" aria-label="Select ${escapeHtml(o.order_id)}" />
+        </td>
+        <td>
+          ${
+            o.main_image_url
+              ? `<img class="history-main-thumb" src="${escapeHtml(o.main_image_url)}" data-preview-url="${escapeHtml(o.main_image_url)}" data-order-id="${escapeHtml(o.order_id)}" alt="${escapeHtml(o.order_id)}" title="Click to preview main photo" />`
+              : `<div class="history-main-thumb-empty">No Photo</div>`
+          }
         </td>
         <td>
           <span class="order-id-pill">${escapeHtml(o.order_id)}</span>
@@ -466,6 +473,23 @@
   }
 
   tbody.addEventListener("click", async (e) => {
+    const thumbImg = e.target.closest(".history-main-thumb");
+    if (thumbImg) {
+      const previewUrl = thumbImg.dataset.previewUrl || thumbImg.src;
+      const oid = thumbImg.dataset.orderId || "";
+      if (modal && modalTitle && modalBody && previewUrl) {
+        modalTitle.textContent = `Main Photo Preview — ${oid}`;
+        modalBody.innerHTML = `
+          <div style="text-align:center;">
+            <img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(oid)}"
+              style="max-width:100%;max-height:70vh;object-fit:contain;border-radius:8px;border:1px solid #e5e7eb;" />
+          </div>
+        `;
+        modal.classList.add("open");
+      }
+      return;
+    }
+
     const cadEditBtn = e.target.closest(".history-cad-edit-btn");
     if (cadEditBtn) {
       const cell = cadEditBtn.closest(".history-cad-cell");

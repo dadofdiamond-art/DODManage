@@ -2,8 +2,8 @@
   "use strict";
 
   const STONE_RATES = {
-    "Moissanite": 1100,
-    "Fancy/Color Moissanite": 2000,
+    "Moissanite": 2000,
+    "Fancy/Color Moissanite": 4000,
     "Lab Grown Diamond": 11000,
     "Color Lab Grown Diamond": 15000,
     "Fancy Lab Grown": 20000,
@@ -357,7 +357,7 @@
     if (!selectedCarats.length) {
       mcVariationsBody.innerHTML = `
         <tr>
-          <td colspan="13" style="text-align:center;padding:24px;color:#6b7280;">
+          <td colspan="8" style="text-align:center;padding:24px;color:#6b7280;">
             Select at least one Center Carat Weight or enter a Custom Carat in the right sidebar.
           </td>
         </tr>
@@ -402,15 +402,10 @@
             <td><strong>${r.metalName}</strong></td>
             <td>${fmt(r.metalWt, 2)}</td>
             <td>${fmt(r.metalAmt, 0)}</td>
-            <td>${fmt(r.labourAmt, 0)}</td>
             <td>${fmt(ct, 2).replace(/\.00$/, ".0")}</td>
             <td>${fmt(r.sideCarat, 2)}</td>
             <td>${fmt(r.diamondAmt, 0)}</td>
             <td>${fmt(r.shipping, 0)}</td>
-            <td>${fmt(r.totalAmt, 0)}</td>
-            <td>${fmt(r.withMargin, 0)}</td>
-            <td>${fmt(r.etsyCharges, 0)}</td>
-            <td>${fmt(r.finalTotal, 0)}</td>
             <td class="copy-price-cell" data-copy-price="${usdStr}" title="Click to copy ${usdStr}"><strong>${usdStr}</strong></td>
           </tr>
         `);

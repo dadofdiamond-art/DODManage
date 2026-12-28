@@ -1268,8 +1268,20 @@ def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
     assert 'id="mcGold14kWeight" step="any" min="0" value="0"' in price_html
     assert "<th>50% Etsy</th>" not in price_html
     matrix_header = price_html.split('class="data-table calc-matrix-table"')[1].split('id="mcVariationsBody"')[0]
-    for hidden_col in ("<th>Diamond (ct)</th>", "<th>Rate</th>", "<th>Center Rate</th>", "<th>Side Rate</th>", "<th>50% Etsy</th>"):
+    for hidden_col in (
+        "<th>Diamond (ct)</th>",
+        "<th>Rate</th>",
+        "<th>Center Rate</th>",
+        "<th>Side Rate</th>",
+        "<th>50% Etsy</th>",
+        "<th>Labour Amt</th>",
+        "<th>Total Amt</th>",
+        "<th>+ Margin</th>",
+        "<th>+ Etsy</th>",
+        "<th>Total</th>",
+    ):
         assert hidden_col not in matrix_header
+    assert "<th>Labour Amt</th>" in price_html
 
     client.post("/switch-store", data={"store": "moren", "next": "/diamond-calculator"})
     moren_calc_html = client.get("/diamond-calculator").get_data(as_text=True)
@@ -1295,7 +1307,7 @@ def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
     assert "offsetFrom14k: 0.8" in price_js
     assert "15.0" in price_js
     assert "9818" in price_js
-    for rate_str in ('"Moissanite": 1100', '"Fancy/Color Moissanite": 2000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"Gemstone": 3000', '"CZ": 550'):
+    for rate_str in ('"Moissanite": 2000', '"Fancy/Color Moissanite": 4000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"Gemstone": 3000', '"CZ": 550'):
         assert rate_str in price_js
     assert "copy-price-cell" in price_js
     assert "getEffectiveShipping" in price_js
@@ -1591,6 +1603,101 @@ def test_shipping_tracker_statuses_cad_and_drive_photos(app_client, monkeypatch)
     assert "order-date-pill" in orders_html
     assert "dispatch-date-pill" in orders_html
     assert "history-edit-audit" in orders_html
+    assert "history-main-thumb" in orders_html
+    assert "/uploads/SHIP01/main_01_hero_ship.png" in orders_html
     assert saved_after["last_edited_by"] in orders_html
     ship_js_latest = client.get("/static/js/shipping.js").get_data(as_text=True)
     assert "shipping-edit-audit" in ship_js_latest
+
+
+def test_whatsapp_cad_24h_and_dispatch_5pm_reminders(app_client, tmp_path):
+    from datetime import datetime, timedelta
+    from database import get_connection
+    from whatsapp_reminders import evaluate_due_reminders, process_store_reminders
+
+    client, app, db_path, _pdf_dir = app_client
+    now_dt = datetime(2026, 12, 23, 17, 15, 0)
+    tomorrow_str = (now_dt.date() + timedelta(days=1)).isoformat()
+
+    # Create two orders: REM01 (no CAD, dispatch tomorrow, not shipped), REM02 (has CAD, dispatch tomorrow, shipped)
+    for oid, cname, cad, shipped in [
+        ("REM01", "Meera Shah", "", False),
+        ("REM02", "Karan Joshi", "CAD-99", True),
+    ]:
+        r = client.post(
+            "/api/orders",
+            data={
+                "order_id": oid,
+                "customer_name": cname,
+                "dispatch_date": tomorrow_str,
+                "product_type": "Ring",
+                "product_sku": f"SKU-{oid}",
+                "quantity": "1",
+                "metal_option": "14K Solid Gold",
+                "metal_tone": "Yellow",
+                "size_or_closure": "US 6",
+                "cad_image_no": cad,
+            },
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == 201
+        if shipped:
+            client.patch(f"/api/orders/{oid}/shipping", json={"shipping_statuses": ["Shipped"]})
+
+    # Backdate REM01 created_at to 25 hours ago
+    old_ts = (now_dt - timedelta(hours=25)).strftime("%Y-%m-%d %H:%M:%S")
+    with get_connection(db_path) as conn:
+        conn.execute("UPDATE orders SET created_at = ? WHERE order_id = 'REM01'", (old_ts,))
+
+    # Before 5 PM (16:30): CAD 24h reminder IS due, dispatch reminder is NOT yet due
+    before_5pm = datetime(2026, 12, 23, 16, 30, 0)
+    orders_before = client.get("/api/orders").get_json()["orders"]
+    due_before = evaluate_due_reminders(orders_before, "DOD", now=before_5pm, dispatch_hour=17)
+    assert len(due_before) == 1
+    assert due_before[0]["reminder_type"] == "cad"
+    assert due_before[0]["order_id"] == "REM01"
+    assert "DOD" in due_before[0]["message"]
+    assert "Meera Shah" in due_before[0]["message"]
+    assert "No CAD Image" in due_before[0]["message"]
+
+    # At/after 5 PM (17:15): both 24h CAD and 5 PM Dispatch Tomorrow reminders trigger for REM01 (and none for shipped REM02)
+    sent_messages = []
+
+    def fake_sender(msg, _cfg):
+        sent_messages.append(msg)
+        return True, "Sent (test)"
+
+    cfg_path = str(tmp_path / "wa_cfg.json")
+    log_path = str(tmp_path / "wa_log.json")
+    res = process_store_reminders(
+        [("DOD", db_path)],
+        cfg_path,
+        log_path,
+        now=now_dt,
+        sender_fn=fake_sender,
+    )
+    assert len(res["sent"]) == 2
+    assert {item["reminder_type"] for item in res["sent"]} == {"cad", "dispatch"}
+    assert len(sent_messages) == 2
+
+    # Re-running does not send duplicate reminders
+    res_again = process_store_reminders(
+        [("DOD", db_path)],
+        cfg_path,
+        log_path,
+        now=now_dt,
+        sender_fn=fake_sender,
+    )
+    assert len(res_again["due"]) == 0
+    assert len(sent_messages) == 2
+
+    # Config & Run API endpoints work cleanly
+    save_cfg_resp = client.post(
+        "/api/whatsapp-reminders/config",
+        json={"provider": "greenapi", "group_id": "120363000000@g.us", "dispatch_hour": 17},
+    )
+    assert save_cfg_resp.status_code == 200
+    assert save_cfg_resp.get_json()["config"]["group_id"] == "120363000000@g.us"
+    get_cfg_resp = client.get("/api/whatsapp-reminders/config")
+    assert get_cfg_resp.status_code == 200
+    assert "config" in get_cfg_resp.get_json()

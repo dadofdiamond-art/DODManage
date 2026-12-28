@@ -5,6 +5,18 @@
   const statusFilterBar = document.getElementById("shippingStatusFilterBar");
   const clearStatusFilterBtn = document.getElementById("clearStatusFilterBtn");
   const refreshBtn = document.getElementById("shippingRefreshBtn");
+  const waToggleBtn = document.getElementById("waReminderToggleBtn");
+  const waPanel = document.getElementById("whatsappReminderPanel");
+  const waDueBadge = document.getElementById("waDueCountBadge");
+  const waProviderEl = document.getElementById("waProvider");
+  const waApiUrlEl = document.getElementById("waApiUrl");
+  const waGroupIdEl = document.getElementById("waGroupId");
+  const waApiTokenEl = document.getElementById("waApiToken");
+  const waDispatchHourEl = document.getElementById("waDispatchHour");
+  const waSaveConfigBtn = document.getElementById("waSaveConfigBtn");
+  const waRunNowBtn = document.getElementById("waRunNowBtn");
+  const waTestBtn = document.getElementById("waTestBtn");
+  const waReminderList = document.getElementById("waReminderList");
 
   if (!shippingList) return;
 
@@ -571,5 +583,127 @@
     refreshBtn.addEventListener("click", loadOrders);
   }
 
+  function renderReminderItems(due, logs) {
+    if (waDueBadge) {
+      waDueBadge.textContent = String((due || []).length);
+    }
+    if (!waReminderList) return;
+    const combined = [...(due || []), ...(logs || [])].slice(0, 20);
+    if (!combined.length) {
+      waReminderList.innerHTML = `<span class="hint">No due or sent reminders yet.</span>`;
+      return;
+    }
+    waReminderList.innerHTML = combined
+      .map((item) => {
+        const statusLabel = item.status === "sent"
+          ? `Sent (${item.timestamp || item.sent_at || ""})`
+          : item.status === "failed"
+            ? `Failed: ${item.detail || ""}`
+            : "Due (Not sent yet)";
+        const waBtn = item.wa_link
+          ? `<a href="${escapeHtml(item.wa_link)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">Open WhatsApp</a>`
+          : "";
+        return `
+          <div class="wa-reminder-item">
+            <div>
+              <strong>${escapeHtml(item.store_name)}</strong> &bull;
+              <span>${escapeHtml(item.order_id)}</span> (${escapeHtml(item.customer_name)}) &mdash;
+              <strong>${escapeHtml(item.issue)}</strong>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="hint">${escapeHtml(statusLabel)}</span>
+              ${waBtn}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  async function loadWhatsAppReminders() {
+    if (!waReminderList) return;
+    try {
+      const resp = await fetch("/api/whatsapp-reminders/config");
+      const data = await resp.json();
+      if (!resp.ok) return;
+      const cfg = data.config || {};
+      if (waProviderEl) waProviderEl.value = cfg.provider || "webhook";
+      if (waApiUrlEl) waApiUrlEl.value = cfg.api_url || "";
+      if (waGroupIdEl) waGroupIdEl.value = cfg.group_id || "";
+      if (waApiTokenEl) waApiTokenEl.value = cfg.api_token || "";
+      if (waDispatchHourEl) waDispatchHourEl.value = String(cfg.dispatch_hour ?? 17);
+      renderReminderItems(data.due || [], data.logs || []);
+    } catch (_e) {
+      // ignore background load errors
+    }
+  }
+
+  if (waToggleBtn && waPanel) {
+    waToggleBtn.addEventListener("click", () => {
+      waPanel.classList.toggle("hidden");
+    });
+  }
+
+  if (waSaveConfigBtn) {
+    waSaveConfigBtn.addEventListener("click", async () => {
+      hideAlert();
+      const resp = await fetch("/api/whatsapp-reminders/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: waProviderEl ? waProviderEl.value : "webhook",
+          api_url: waApiUrlEl ? waApiUrlEl.value.trim() : "",
+          group_id: waGroupIdEl ? waGroupIdEl.value.trim() : "",
+          api_token: waApiTokenEl ? waApiTokenEl.value.trim() : "",
+          dispatch_hour: waDispatchHourEl ? Number(waDispatchHourEl.value || 17) : 17,
+        }),
+      });
+      if (resp.ok) {
+        showAlert("success", "WhatsApp reminder settings saved.");
+        loadWhatsAppReminders();
+      } else {
+        showAlert("error", "Failed to save WhatsApp reminder settings.");
+      }
+    });
+  }
+
+  if (waRunNowBtn) {
+    waRunNowBtn.addEventListener("click", async () => {
+      hideAlert();
+      const resp = await fetch("/api/whatsapp-reminders/run", { method: "POST" });
+      const data = await resp.json();
+      if (resp.ok) {
+        renderReminderItems(data.due || [], data.logs || []);
+        const sentCount = (data.sent || []).length;
+        const dueCount = (data.due || []).length;
+        showAlert(
+          "success",
+          sentCount
+            ? `Sent ${sentCount} WhatsApp reminder(s).`
+            : dueCount
+              ? `${dueCount} reminder(s) due. Configure API/Webhook URL above to auto-send, or click Open WhatsApp.`
+              : "No reminders due right now."
+        );
+      }
+    });
+  }
+
+  if (waTestBtn) {
+    waTestBtn.addEventListener("click", async () => {
+      hideAlert();
+      const resp = await fetch("/api/whatsapp-reminders/test", { method: "POST" });
+      const data = await resp.json();
+      if (data.success) {
+        showAlert("success", `Test WhatsApp message sent (${data.detail}).`);
+      } else if (data.wa_link) {
+        window.open(data.wa_link, "_blank", "noopener");
+        showAlert("success", `Opened WhatsApp link (${data.detail}).`);
+      } else {
+        showAlert("error", data.detail || "Failed to send test message.");
+      }
+    });
+  }
+
   loadOrders();
+  loadWhatsAppReminders();
 })();

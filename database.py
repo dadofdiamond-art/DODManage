@@ -72,6 +72,8 @@ def init_db(db_path: str | None = None) -> str:
                 shipping_drive_folder_link TEXT,
                 last_edited_by TEXT,
                 last_edited_at TEXT,
+                cad_reminder_sent_at TEXT,
+                dispatch_reminder_sent_at TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -124,6 +126,8 @@ def init_db(db_path: str | None = None) -> str:
                 "shipping_drive_folder_link": "TEXT",
                 "last_edited_by": "TEXT",
                 "last_edited_at": "TEXT",
+                "cad_reminder_sent_at": "TEXT",
+                "dispatch_reminder_sent_at": "TEXT",
             },
         )
         _ensure_columns(
@@ -258,6 +262,18 @@ def _parse_stones(raw_json: str | None) -> list[dict[str, Any]]:
         return []
 
 
+def _parse_shipping_statuses(raw_val: str | None) -> list[str]:
+    """Parse stored comma-separated shipping statuses into a deduplicated list."""
+    if not raw_val:
+        return []
+    seen: list[str] = []
+    for part in str(raw_val).split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+    return seen
+
+
 def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any] | None:
     """Retrieve full order record (including local customer details, items, and media)."""
     cleaned = (order_id or "").strip()
@@ -271,7 +287,8 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
                    dispatch_date, order_placing_date, factory_receiving_date,
                    factory_name, person_name, drive_folder_link,
                    shipping_status, shipping_drive_folder_link,
-                   last_edited_by, last_edited_at, created_at
+                   last_edited_by, last_edited_at,
+                   cad_reminder_sent_at, dispatch_reminder_sent_at, created_at
             FROM orders
             WHERE LOWER(order_id) = LOWER(?)
             LIMIT 1
@@ -324,6 +341,7 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
     result["factory_receiving_date"] = (
         str(result["factory_receiving_date"]) if result.get("factory_receiving_date") else None
     )
+    result["shipping_statuses"] = _parse_shipping_statuses(result.get("shipping_status"))
     result["items"] = items
     result["item"] = items[0] if items else None
     result["media"] = media
@@ -526,6 +544,8 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
             o.shipping_drive_folder_link,
             o.last_edited_by,
             o.last_edited_at,
+            o.cad_reminder_sent_at,
+            o.dispatch_reminder_sent_at,
             o.created_at,
             oi.product_type,
             oi.product_sku,
@@ -586,6 +606,10 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         record = dict(row)
         record["created_at"] = str(record["created_at"]) if record.get("created_at") else None
         record["dispatch_date"] = str(record["dispatch_date"]) if record.get("dispatch_date") else None
+        record["order_placing_date"] = (
+            str(record["order_placing_date"]) if record.get("order_placing_date") else None
+        )
+        record["shipping_statuses"] = _parse_shipping_statuses(record.get("shipping_status"))
         record["stone_details"] = _parse_stones(record.get("stone_details_json"))
 
         order_imgs = images_by_order.get(record["order_id"], [])
@@ -653,6 +677,21 @@ def update_shipping_details(
             )
 
     return get_order_by_id(canonical_id, db_path=db_path)
+
+
+def mark_reminder_sent(
+    order_id: str,
+    reminder_type: str,
+    sent_at: str,
+    db_path: str | None = None,
+) -> None:
+    """Record that a CAD or dispatch WhatsApp reminder has been sent for an order."""
+    col = "cad_reminder_sent_at" if reminder_type == "cad" else "dispatch_reminder_sent_at"
+    with get_connection(db_path) as conn:
+        conn.execute(
+            f"UPDATE orders SET {col} = ? WHERE LOWER(order_id) = LOWER(?)",
+            (sent_at, order_id),
+        )
 
 
 def delete_order(order_id: str, db_path: str | None = None) -> dict[str, Any] | None:
