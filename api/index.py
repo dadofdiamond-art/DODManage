@@ -30,11 +30,19 @@ class _VercelRewriteMiddleware:
                     restored_path = value or "/"
                 else:
                     filtered_pairs.append((key, value))
-            if restored_path is not None:
+            if restored_path is not None and restored_path != "/$1":
                 if not restored_path.startswith("/"):
                     restored_path = "/" + restored_path
                 environ["PATH_INFO"] = restored_path
                 environ["QUERY_STRING"] = urlencode(filtered_pairs)
+            else:
+                orig = (
+                    environ.get("HTTP_X_VERCEL_ORIGINAL_URL")
+                    or environ.get("REQUEST_URI")
+                    or ""
+                )
+                if orig and not orig.startswith("/api/index"):
+                    environ["PATH_INFO"] = orig.split("?", 1)[0] or "/"
         return self.wsgi_app(environ, start_response)
 
 

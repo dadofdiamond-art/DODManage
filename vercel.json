@@ -7,8 +7,12 @@
   },
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/api/index?__vercel_path=/$1"
+      "source": "/",
+      "destination": "/api/index?__vercel_path=/"
+    },
+    {
+      "source": "/:path+",
+      "destination": "/api/index?__vercel_path=/:path+"
     }
   ],
   "crons": [
