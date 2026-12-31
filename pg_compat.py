@@ -151,13 +151,25 @@ def borrow_pg_connection(schema: str = "public") -> tuple[Any, PgConnectionWrapp
     pool = _get_pg_pool()
     raw_conn = pool.getconn()
     try:
+        if getattr(raw_conn, "closed", 0):
+            raise RuntimeError("Closed pooled connection")
         wrapper = PgConnectionWrapper(raw_conn, schema=schema)
         return raw_conn, wrapper
     except Exception:
-        pool.putconn(raw_conn)
-        raise
+        try:
+            pool.putconn(raw_conn, close=True)
+        except Exception:
+            pass
+        raw_conn = pool.getconn()
+        try:
+            wrapper = PgConnectionWrapper(raw_conn, schema=schema)
+            return raw_conn, wrapper
+        except Exception:
+            pool.putconn(raw_conn, close=True)
+            raise
 
 
 def return_pg_connection(raw_conn: Any) -> None:
     pool = _get_pg_pool()
-    pool.putconn(raw_conn)
+    is_closed = bool(getattr(raw_conn, "closed", 0))
+    pool.putconn(raw_conn, close=is_closed)

@@ -672,6 +672,9 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         record["order_placing_date"] = (
             str(record["order_placing_date"]) if record.get("order_placing_date") else None
         )
+        record["factory_receiving_date"] = (
+            str(record["factory_receiving_date"]) if record.get("factory_receiving_date") else None
+        )
         record["shipping_statuses"] = _parse_shipping_statuses(record.get("shipping_status"))
         record["stone_details"] = _parse_stones(record.get("stone_details_json"))
 

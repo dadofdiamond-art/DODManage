@@ -910,10 +910,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         # Regenerate PDFs if CAD No. was updated
         if cad_image_no is not None and cad_image_no != prev_cad:
             try:
-                workshop_order = get_workshop_order_by_id(existing["order_id"], db_path=db_path)
                 reg_pdfs = generate_both_order_pdfs(
                     updated,
-                    workshop_order,
                     output_dir=pdf_dir,
                     store_config=store_cfg,
                 )
