@@ -77,6 +77,32 @@ def _draw_image_contained(pdf: Any, img_src: str | None, x: float, y: float, w: 
     return True
 
 
+def _draw_image_cover(pdf: Any, img_src: str | None, x: float, y: float, w: float, h: float) -> bool:
+    """Draw image center-cropped to fill (x, y, w, h) without whitespace."""
+    im = _data_uri_to_pil_image(img_src)
+    if im is None:
+        return False
+    iw, ih = im.size
+    if iw <= 0 or ih <= 0:
+        return False
+    target_ratio = w / h
+    img_ratio = iw / ih
+    if img_ratio > target_ratio:
+        new_w = int(ih * target_ratio)
+        left = max(0, (iw - new_w) // 2)
+        im = im.crop((left, 0, left + new_w, ih))
+    elif img_ratio < target_ratio:
+        new_h = int(iw / target_ratio)
+        top = max(0, (ih - new_h) // 2)
+        im = im.crop((0, top, iw, top + new_h))
+    buf = io.BytesIO()
+    save_im = im.convert("RGB") if im.mode != "RGB" else im
+    save_im.save(buf, format="JPEG", quality=88)
+    buf.seek(0)
+    pdf.image(buf, x=x, y=y, w=w, h=h)
+    return True
+
+
 def _draw_stone_table_fpdf(
     pdf: Any,
     title: str,
@@ -341,6 +367,7 @@ def _render_bulk_4up_fpdf(pdf: Any, contexts: list[dict[str, Any]]) -> None:
     gap = 3.0
     quad_w = (pdf.w - 2 * margin - gap) / 2.0
     quad_h = (pdf.h - 2 * margin - gap) / 2.0
+    pad = 2.2
 
     for idx, ctx in enumerate(contexts):
         slot = idx % 4
@@ -351,88 +378,137 @@ def _render_bulk_4up_fpdf(pdf: Any, contexts: list[dict[str, Any]]) -> None:
         qx = margin + col * (quad_w + gap)
         qy = margin + row * (quad_h + gap)
         primary_rgb = _hex_to_rgb(ctx.get("theme_color"), (63, 7, 12))
-        tint_rgb = _hex_to_rgb(ctx.get("theme_tint"), (253, 246, 246))
 
-        pdf.set_draw_color(150, 150, 150)
+        # Dashed outer quadrant border matching bulk workpdf template
+        pdf.set_draw_color(185, 185, 185)
+        pdf.set_dash_pattern(dash=1.0, gap=1.0)
         pdf.rect(qx, qy, quad_w, quad_h)
+        pdf.set_dash_pattern()
+
+        ix = qx + pad
+        iy = qy + pad
+        iw = quad_w - 2 * pad
 
         rows = [
             ("CAD No.:", ctx.get("cad_image_no")),
-            ("Factory:", ctx.get("factory_name")),
-            ("Person:", ctx.get("person_name")),
+            ("Factory Name:", ctx.get("factory_name")),
+            ("Person Name:", ctx.get("person_name")),
             ("Order No.:", ctx.get("order_id")),
             ("Item:", ctx.get("product_type")),
-            ("Rec Date:", ctx.get("factory_receiving_date")),
-            ("Qty:", ctx.get("quantity")),
-            ("Metal:", f"{ctx.get('metal_option', '')} / {ctx.get('metal_tone', '')}"),
-            ("Tones:", f"B:{ctx.get('band_tone','')} P:{ctx.get('prong_tone','')} K:{ctx.get('basket_tone','')}"),
-            ("C. Eng:", ctx.get("engraving")),
-            ("S. Eng:", ctx.get("side_engraving")),
+            ("Factory Rec. Date:", ctx.get("factory_receiving_date")),
+            ("Quantity:", ctx.get("quantity")),
+            ("Metal Option:", ctx.get("metal_option")),
+            ("Metal Tone:", ctx.get("metal_tone")),
+            ("Band Tone:", ctx.get("band_tone")),
+            ("Prong Tone:", ctx.get("prong_tone")),
+            ("Basket Tone:", ctx.get("basket_tone")),
+            ("Center Engraving:", ctx.get("engraving")),
+            ("Side Engraving:", ctx.get("side_engraving")),
             ("Size:", ctx.get("size_or_closure")),
         ]
-        lbl_w = quad_w * 0.17
-        val_w = quad_w * 0.30
-        qr_w = quad_w * 0.14
-        img_w = quad_w - lbl_w - val_w - qr_w
-        rh = 4.3
+        lbl_w = iw * 0.19
+        val_w = iw * 0.21
+        qr_w = iw * 0.115
+        img_w = iw - lbl_w - val_w - qr_w
+        rh = 3.55
 
+        pdf.set_draw_color(60, 60, 60)
         for r_i, (lbl, val) in enumerate(rows):
-            ry = qy + r_i * rh
-            pdf.set_xy(qx, ry)
-            pdf.set_fill_color(*tint_rgb)
-            pdf.set_text_color(*primary_rgb)
-            pdf.set_font("Helvetica", "B", 6.2)
-            pdf.cell(lbl_w, rh, _safe_pdf_text(lbl), border=1, fill=True)
+            ry = iy + r_i * rh
+            pdf.set_xy(ix, ry)
             pdf.set_text_color(17, 24, 39)
-            pdf.set_font("Helvetica", "", 6.2)
+            pdf.set_font("Helvetica", "", 6.0)
+            pdf.cell(lbl_w, rh, _safe_pdf_text(lbl), border=1, align="L")
+            pdf.set_font("Helvetica", "B", 6.2)
             w_cell = val_w if r_i < 3 else (val_w + qr_w)
-            pdf.cell(w_cell, rh, _safe_pdf_text(val)[:32], border=1)
+            pdf.cell(w_cell, rh, _safe_pdf_text(val)[:32], border=1, align="C")
 
-        pdf.rect(qx + lbl_w + val_w, qy, qr_w, rh * 3)
-        _draw_image_contained(pdf, ctx.get("qr_data_uri"), qx + lbl_w + val_w, qy, qr_w, rh * 3, pad=0.6)
+        pdf.rect(ix + lbl_w + val_w, iy, qr_w, rh * 3)
+        _draw_image_contained(pdf, ctx.get("qr_data_uri"), ix + lbl_w + val_w, iy, qr_w, rh * 3, pad=0.4)
 
-        img_x = qx + lbl_w + val_w + qr_w
+        img_x = ix + lbl_w + val_w + qr_w
         img_h = rh * len(rows)
-        pdf.rect(img_x, qy, img_w, img_h)
+        pdf.rect(img_x, iy, img_w, img_h)
         main_img = ctx.get("main_image")
-        if not (main_img and _draw_image_contained(pdf, main_img.get("src"), img_x, qy, img_w, img_h, pad=0.8)):
-            pdf.set_xy(img_x, qy + img_h / 2 - 2)
+        if not (main_img and _draw_image_cover(pdf, main_img.get("src"), img_x + 0.1, iy + 0.1, img_w - 0.2, img_h - 0.2)):
+            pdf.set_xy(img_x, iy + img_h / 2 - 2)
             pdf.set_text_color(107, 114, 128)
             pdf.set_font("Helvetica", "", 6.5)
-            pdf.cell(img_w, 4, "No Image", align="C")
+            pdf.cell(img_w, 4, "No Reference Image", align="C")
 
-        rem_y = qy + img_h
-        pdf.set_xy(qx, rem_y)
-        pdf.set_fill_color(*tint_rgb)
-        pdf.set_text_color(*primary_rgb)
-        pdf.set_font("Helvetica", "B", 6.2)
-        pdf.cell(lbl_w, rh, "Remarks:", border=1, fill=True)
+        rem_y = iy + img_h
+        pdf.set_xy(ix, rem_y)
         pdf.set_text_color(17, 24, 39)
         pdf.set_font("Helvetica", "", 6.0)
-        pdf.cell(quad_w - lbl_w, rh, _safe_pdf_text(ctx.get("special_requirements"))[:72], border=1)
+        pdf.cell(lbl_w, rh, "Remarks:", border=1, align="L")
+        pdf.set_font("Helvetica", "B", 6.0)
+        pdf.cell(iw - lbl_w, rh, _safe_pdf_text(ctx.get("special_requirements"))[:85], border=1, align="L")
 
-        # Compact stones line below remarks
-        stone_y = rem_y + rh + 0.8
-        pdf.set_xy(qx + 1, stone_y)
-        c_stones = ctx.get("center_stones") or []
-        s_stones = ctx.get("side_stones") or []
-        c_summary = "; ".join(
-            f"{s.get('stone_type','')} {s.get('shape','')} {s.get('size_mm','')} {s.get('carat_weight','')} x{s.get('quantity','')}"
-            for s in c_stones
-        )
-        s_summary = "; ".join(
-            f"{s.get('stone_type','')} {s.get('shape','')} {s.get('size_mm','')} {s.get('carat_weight','')} x{s.get('quantity','')}"
-            for s in s_stones
-        )
-        stone_txt = ""
-        if c_summary:
-            stone_txt += f"Center: {c_summary}\n"
-        if s_summary:
-            stone_txt += f"Side: {s_summary}"
-        if stone_txt:
-            pdf.set_font("Helvetica", "", 5.8)
+        # Full Center Stone & Side Stone tables inside the quadrant
+        cur_y = rem_y + rh + 0.8
+        col_ratios = [0.04, 0.12, 0.09, 0.09, 0.08, 0.08, 0.08, 0.15, 0.06, 0.21]
+        col_widths = [iw * r for r in col_ratios]
+        headers = ["#", "STONE TYPE", "SHAPE", "SIZE (MM)", "CARAT", "COLOR", "CLARITY", "IGI CERT NO.", "QTY", "OTHER REMARK"]
+        s_rh = 3.25
+        h_rh = 4.6
+
+        for sec_title, stones, totals in (
+            ("CENTER STONE", ctx.get("center_stones") or [], ctx.get("center_totals") or {}),
+            ("SIDE STONE", ctx.get("side_stones") or [], ctx.get("side_totals") or {}),
+        ):
+            if not stones or cur_y + h_rh + s_rh * 2 > qy + quad_h - 1.0:
+                continue
+            pdf.set_xy(ix, cur_y)
+            pdf.set_font("Helvetica", "B", 6.8)
+            pdf.set_text_color(*primary_rgb)
+            pdf.cell(iw, 3.6, sec_title, align="L")
+            cur_y += 3.6
+
+            pdf.set_xy(ix, cur_y)
+            pdf.set_fill_color(*primary_rgb)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font("Helvetica", "B", 5.1)
+            for hw, htext in zip(col_widths, headers):
+                pdf.cell(hw, h_rh, htext, border=1, align="C", fill=True)
+            cur_y += h_rh
+
             pdf.set_text_color(17, 24, 39)
-            pdf.multi_cell(quad_w - 2, 3.3, _safe_pdf_text(stone_txt.strip()))
+            for s_idx, s in enumerate(stones, start=1):
+                if cur_y + s_rh > qy + quad_h - 3.8:
+                    break
+                pdf.set_xy(ix, cur_y)
+                vals = [
+                    str(s_idx),
+                    _safe_pdf_text(s.get("stone_type") or ""),
+                    _safe_pdf_text(s.get("shape") or ""),
+                    _safe_pdf_text(s.get("size_mm") or ""),
+                    _safe_pdf_text(s.get("carat_weight") or ""),
+                    _safe_pdf_text(s.get("color") or ""),
+                    _safe_pdf_text(s.get("clarity") or ""),
+                    _safe_pdf_text(s.get("igi_certificate") or ""),
+                    _safe_pdf_text(s.get("quantity") or ""),
+                    _safe_pdf_text(s.get("other_remark") or ""),
+                ]
+                for c_i, (cw, cval) in enumerate(zip(col_widths, vals)):
+                    pdf.set_font("Helvetica", "B" if c_i in (1, 8) else "", 5.4)
+                    max_c = max(3, int(cw / 1.15))
+                    disp = cval if len(cval) <= max_c else cval[: max_c - 1] + "."
+                    pdf.cell(cw, s_rh, disp, border=1, align="C")
+                cur_y += s_rh
+
+            t_qty = "" if totals.get("total_qty") == "—" else str(totals.get("total_qty", ""))
+            t_ct = "" if totals.get("total_carat") == "—" else str(totals.get("total_carat", ""))
+            pdf.set_xy(ix, cur_y)
+            pdf.set_font("Helvetica", "B", 5.5)
+            pdf.set_text_color(17, 24, 39)
+            pdf.cell(
+                iw,
+                s_rh,
+                _safe_pdf_text(f"Total Stones: {t_qty}  |  Total Carat Weight: {t_ct}"),
+                border=1,
+                align="R",
+            )
+            cur_y += s_rh + 1.0
 
 
 def _render_fallback_pdf_from_orders(
