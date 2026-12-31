@@ -55,6 +55,11 @@ def get_drive_status(
     service_account_path: str | None = None,
 ) -> dict[str, Any]:
     """Return diagnostic status about whether Google Drive credentials are present."""
+    if (os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or "").strip():
+        return {"configured": True, "mode": "service_account_env"}
+    if (os.environ.get("GOOGLE_TOKEN_JSON") or "").strip():
+        return {"configured": True, "mode": "oauth2_env", "token_cached": True}
+
     cred_path, tok_path, sa_path = _resolve_credential_paths(
         credentials_path, token_path, service_account_path
     )
@@ -81,6 +86,20 @@ def get_drive_service(
     service_account_path: str | None = None,
 ):
     """Build an authenticated Google Drive v3 service client."""
+    sa_env_json = (os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or "").strip()
+    if sa_env_json:
+        info = json.loads(sa_env_json)
+        creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+        return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    token_env_json = (os.environ.get("GOOGLE_TOKEN_JSON") or "").strip()
+    if token_env_json:
+        info = json.loads(token_env_json)
+        creds = Credentials.from_authorized_user_info(info, SCOPES)
+        if creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+        return build("drive", "v3", credentials=creds, cache_discovery=False)
+
     cred_path, tok_path, sa_path = _resolve_credential_paths(
         credentials_path, token_path, service_account_path
     )
@@ -109,8 +128,11 @@ def get_drive_service(
         else:
             flow = InstalledAppFlow.from_client_secrets_file(cred_path, SCOPES)
             creds = flow.run_local_server(port=0)
-        with open(tok_path, "w", encoding="utf-8") as token_file:
-            token_file.write(creds.to_json())
+        try:
+            with open(tok_path, "w", encoding="utf-8") as token_file:
+                token_file.write(creds.to_json())
+        except OSError:
+            pass
 
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 

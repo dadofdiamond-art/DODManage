@@ -11,7 +11,51 @@ from typing import Any
 
 import qrcode
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from playwright.sync_api import sync_playwright
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover
+    sync_playwright = None  # type: ignore
+
+
+def _render_fallback_pdf_from_orders(
+    orders_data: list[dict[str, Any]],
+    output_path: str,
+    title: str = "Order Sheet",
+    landscape: bool = False,
+) -> None:
+    """Pure-Python fpdf2 fallback when headless Chromium is unavailable (e.g. Vercel)."""
+    from fpdf import FPDF
+
+    pdf = FPDF(orientation="L" if landscape else "P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=10)
+    for order in orders_data:
+        pdf.add_page()
+        pdf.set_font("Helvetica", "B", 14)
+        pdf.cell(0, 8, f"{title} - {order.get('order_id', '')}", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 10)
+        item = order.get("item") or order
+        fields = [
+            ("Customer", order.get("customer_name")),
+            ("CAD No.", item.get("cad_image_no")),
+            ("Factory", order.get("factory_name")),
+            ("Person", order.get("person_name")),
+            ("Product", item.get("product_type")),
+            ("SKU", item.get("product_sku")),
+            ("Quantity", item.get("quantity")),
+            ("Metal", f"{item.get('metal_option', '')} ({item.get('metal_tone', '')})"),
+            ("Size", item.get("size_or_closure")),
+            ("Engraving", item.get("engraving")),
+            ("Side Engraving", item.get("side_engraving")),
+            ("Dispatch Date", order.get("dispatch_date")),
+            ("Remarks", item.get("special_requirements")),
+        ]
+        for label, val in fields:
+            if val is not None and str(val).strip():
+                safe_val = str(val).encode("latin-1", "replace").decode("latin-1")
+                pdf.cell(40, 6, f"{label}:", border=1)
+                pdf.cell(0, 6, safe_val, border=1, new_x="LMARGIN", new_y="NEXT")
+    pdf.output(output_path)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")
@@ -294,19 +338,28 @@ def generate_order_pdf(
         else {"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"}
     )
 
-    with sync_playwright() as p:
-        browser = _launch_chromium(p)
-        try:
-            page = browser.new_page()
-            page.set_content(html_content, wait_until="load")
-            page.pdf(
-                path=pdf_path,
-                format="A4",
-                print_background=True,
-                margin=margin,
-            )
-        finally:
-            browser.close()
+    try:
+        if sync_playwright is None:
+            raise RuntimeError("Playwright unavailable")
+        with sync_playwright() as p:
+            browser = _launch_chromium(p)
+            try:
+                page = browser.new_page()
+                page.set_content(html_content, wait_until="load")
+                page.pdf(
+                    path=pdf_path,
+                    format="A4",
+                    print_background=True,
+                    margin=margin,
+                )
+            finally:
+                browser.close()
+    except Exception:
+        _render_fallback_pdf_from_orders(
+            [workshop_order],
+            pdf_path,
+            title="Our PDF" if pdf_type == "our" else "Work PDF",
+        )
 
     return pdf_path
 
@@ -322,20 +375,30 @@ def generate_bulk_workpdf(
         os.makedirs(parent, exist_ok=True)
     html_content = render_bulk_workpdf_html(orders_list, store_config=store_config)
 
-    with sync_playwright() as p:
-        browser = _launch_chromium(p)
-        try:
-            page = browser.new_page()
-            page.set_content(html_content, wait_until="load")
-            page.pdf(
-                path=output_path,
-                format="A4",
-                landscape=True,
-                print_background=True,
-                margin={"top": "4mm", "right": "4mm", "bottom": "4mm", "left": "4mm"},
-            )
-        finally:
-            browser.close()
+    try:
+        if sync_playwright is None:
+            raise RuntimeError("Playwright unavailable")
+        with sync_playwright() as p:
+            browser = _launch_chromium(p)
+            try:
+                page = browser.new_page()
+                page.set_content(html_content, wait_until="load")
+                page.pdf(
+                    path=output_path,
+                    format="A4",
+                    landscape=True,
+                    print_background=True,
+                    margin={"top": "4mm", "right": "4mm", "bottom": "4mm", "left": "4mm"},
+                )
+            finally:
+                browser.close()
+    except Exception:
+        _render_fallback_pdf_from_orders(
+            orders_list,
+            output_path,
+            title="Bulk Work PDF",
+            landscape=True,
+        )
 
     return output_path
 
@@ -355,25 +418,31 @@ def generate_both_order_pdfs(
     work_html = render_workpdf_html(order_data, store_config=store_config)
     our_html = render_ourpdf_html(order_data, store_config=store_config)
 
-    with sync_playwright() as p:
-        browser = _launch_chromium(p)
-        try:
-            page = browser.new_page()
-            page.set_content(work_html, wait_until="load")
-            page.pdf(
-                path=workpdf_path,
-                format="A4",
-                print_background=True,
-                margin={"top": "6mm", "right": "6mm", "bottom": "6mm", "left": "6mm"},
-            )
-            page.set_content(our_html, wait_until="load")
-            page.pdf(
-                path=ourpdf_path,
-                format="A4",
-                print_background=True,
-                margin={"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"},
-            )
-        finally:
-            browser.close()
+    try:
+        if sync_playwright is None:
+            raise RuntimeError("Playwright unavailable")
+        with sync_playwright() as p:
+            browser = _launch_chromium(p)
+            try:
+                page = browser.new_page()
+                page.set_content(work_html, wait_until="load")
+                page.pdf(
+                    path=workpdf_path,
+                    format="A4",
+                    print_background=True,
+                    margin={"top": "6mm", "right": "6mm", "bottom": "6mm", "left": "6mm"},
+                )
+                page.set_content(our_html, wait_until="load")
+                page.pdf(
+                    path=ourpdf_path,
+                    format="A4",
+                    print_background=True,
+                    margin={"top": "12mm", "right": "12mm", "bottom": "12mm", "left": "12mm"},
+                )
+            finally:
+                browser.close()
+    except Exception:
+        _render_fallback_pdf_from_orders([order_data], workpdf_path, title="Work PDF")
+        _render_fallback_pdf_from_orders([order_data], ourpdf_path, title="Our PDF")
 
     return {"workpdf_path": workpdf_path, "ourpdf_path": ourpdf_path}

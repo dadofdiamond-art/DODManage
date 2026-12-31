@@ -358,9 +358,17 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         or os.environ.get("FLASK_SECRET_KEY")
         or "dod-local-workshop-secret"
     )
-    app.config["DB_PATH"] = os.environ.get("DOD_DB_PATH", os.path.join(BASE_DIR, "orders.db"))
-    app.config["UPLOAD_DIR"] = os.environ.get("DOD_UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
-    app.config["PDF_DIR"] = os.path.join(BASE_DIR, "generated_pdfs") if not os.environ.get("DOD_PDF_DIR") else os.environ.get("DOD_PDF_DIR")
+    is_vercel = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+    writable_base = "/tmp/dodmanage" if is_vercel else BASE_DIR
+    if is_vercel:
+        os.makedirs(writable_base, exist_ok=True)
+
+    app.config["DB_PATH"] = os.environ.get("DOD_DB_PATH", os.path.join(writable_base, "orders.db"))
+    app.config["UPLOAD_DIR"] = os.environ.get("DOD_UPLOAD_DIR", os.path.join(writable_base, "uploads"))
+    app.config["PDF_DIR"] = (
+        os.environ.get("DOD_PDF_DIR")
+        or os.path.join(writable_base, "generated_pdfs")
+    )
     app.config["MAX_VIDEO_SIZE_MB"] = int(os.environ.get("MAX_VIDEO_SIZE_MB", DEFAULT_MAX_VIDEO_MB))
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
 
@@ -812,7 +820,21 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         wa_link = f"https://wa.me/?text={urllib.parse.quote(sample_msg)}"
         return jsonify({"success": ok, "detail": detail, "message": sample_msg, "wa_link": wa_link})
 
-    if not app.config.get("TESTING") and not app.config.get("DISABLE_REMINDER_THREAD"):
+    @app.route("/api/cron/whatsapp-reminders", methods=["GET", "POST"])
+    def api_cron_whatsapp_reminders():
+        cron_secret = (os.environ.get("CRON_SECRET") or "").strip()
+        if cron_secret:
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header != f"Bearer {cron_secret}":
+                return jsonify({"error": "Unauthorized"}), 401
+        result = process_store_reminders(
+            _all_store_dbs(),
+            app.config["WHATSAPP_CONFIG_PATH"],
+            app.config["WHATSAPP_LOG_PATH"],
+        )
+        return jsonify({"success": True, **result})
+
+    if not is_vercel and not app.config.get("TESTING") and not app.config.get("DISABLE_REMINDER_THREAD"):
         def _reminder_loop() -> None:
             while True:
                 try:
@@ -1586,6 +1608,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         safe_name = secure_filename(filename)
         file_path = os.path.join(upload_dir, safe_id, safe_name)
         if not os.path.isfile(file_path):
+            order = get_order_by_id(order_id, db_path=_db_path)
+            if order:
+                for media in order.get("media", []):
+                    local_name = os.path.basename(media.get("local_temp_path") or "")
+                    if local_name == safe_name or (not local_name and media.get("drive_file_id")):
+                        fid = media.get("drive_file_id")
+                        if fid and request.args.get("thumb"):
+                            return redirect(f"https://drive.google.com/thumbnail?id={fid}&sz=w400")
+                        if media.get("drive_view_link"):
+                            return redirect(media["drive_view_link"])
+                        if fid:
+                            return redirect(f"https://drive.google.com/uc?export=view&id={fid}")
             return jsonify({"error": "File not found."}), 404
 
         thumb_raw = request.args.get("thumb", "").strip()

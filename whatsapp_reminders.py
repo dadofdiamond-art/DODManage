@@ -11,8 +11,65 @@ from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from database import list_all_orders, mark_reminder_sent
+from pg_compat import borrow_pg_connection, return_pg_connection, use_supabase
 
 SHIPPED_OR_DONE_STATUSES = {"Shipped", "Delivered", "Review"}
+
+
+def _pg_get_setting(key: str) -> Any | None:
+    if not use_supabase():
+        return None
+    raw, pg = borrow_pg_connection(schema="public")
+    try:
+        pg.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        row = pg.execute("SELECT value_json FROM app_settings WHERE key = ?", (key,)).fetchone()
+        pg.commit()
+        if row and row.get("value_json"):
+            return json.loads(row["value_json"])
+    except Exception:
+        pg.rollback()
+    finally:
+        return_pg_connection(raw)
+    return None
+
+
+def _pg_set_setting(key: str, value: Any) -> bool:
+    if not use_supabase():
+        return False
+    raw, pg = borrow_pg_connection(schema="public")
+    try:
+        pg.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        pg.execute(
+            """
+            INSERT INTO app_settings (key, value_json, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = CURRENT_TIMESTAMP
+            """,
+            (key, json.dumps(value, ensure_ascii=False)),
+        )
+        pg.commit()
+        return True
+    except Exception:
+        pg.rollback()
+        return False
+    finally:
+        return_pg_connection(raw)
 
 
 def _parse_created_at(raw_val: str | None) -> datetime | None:
@@ -37,6 +94,11 @@ def load_whatsapp_config(config_path: str) -> dict[str, Any]:
         "group_id": os.environ.get("WHATSAPP_GROUP_ID", ""),
         "dispatch_hour": int(os.environ.get("WHATSAPP_DISPATCH_HOUR", "17")),
     }
+    if use_supabase():
+        pg_saved = _pg_get_setting("whatsapp_config")
+        if isinstance(pg_saved, dict):
+            defaults.update(pg_saved)
+            return defaults
     if config_path and os.path.isfile(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as fh:
@@ -63,13 +125,23 @@ def save_whatsapp_config(data: dict[str, Any], config_path: str) -> dict[str, An
             else:
                 current[key] = str(data[key]).strip()
 
-    os.makedirs(os.path.dirname(os.path.abspath(config_path)), exist_ok=True)
-    with open(config_path, "w", encoding="utf-8") as fh:
-        json.dump(current, fh, indent=2)
+    if use_supabase():
+        _pg_set_setting("whatsapp_config", current)
+    if config_path:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(config_path)), exist_ok=True)
+            with open(config_path, "w", encoding="utf-8") as fh:
+                json.dump(current, fh, indent=2)
+        except OSError:
+            pass
     return current
 
 
 def load_reminder_logs(log_path: str) -> list[dict[str, Any]]:
+    if use_supabase():
+        pg_logs = _pg_get_setting("whatsapp_logs")
+        if isinstance(pg_logs, list):
+            return pg_logs
     if not log_path or not os.path.isfile(log_path):
         return []
     try:
@@ -81,13 +153,19 @@ def load_reminder_logs(log_path: str) -> list[dict[str, Any]]:
 
 
 def append_reminder_logs(entries: list[dict[str, Any]], log_path: str) -> None:
-    if not entries or not log_path:
+    if not entries:
         return
     existing = load_reminder_logs(log_path)
     combined = (entries + existing)[:100]
-    os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-    with open(log_path, "w", encoding="utf-8") as fh:
-        json.dump(combined, fh, indent=2)
+    if use_supabase():
+        _pg_set_setting("whatsapp_logs", combined)
+    if log_path:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+            with open(log_path, "w", encoding="utf-8") as fh:
+                json.dump(combined, fh, indent=2)
+        except OSError:
+            pass
 
 
 def build_cad_reminder_message(store_name: str, customer_name: str, order_id: str) -> str:
