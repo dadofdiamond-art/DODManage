@@ -561,7 +561,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if request.method == "POST":
             username = request.form.get("username", "")
             password = request.form.get("password", "")
-            user = verify_user(username, password, db_path=app.config["DB_PATH"])
+            try:
+                user = verify_user(username, password, db_path=app.config["DB_PATH"])
+            except Exception as exc:  # noqa: BLE001
+                app.logger.exception("Login database error: %s", exc)
+                flash(f"Database connection error: {type(exc).__name__}. Please check Supabase settings.", "error")
+                return render_template("login.html"), 503
             if user:
                 active_store_key = session.get("store", "dod")
                 session.clear()
@@ -1001,15 +1006,24 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/api/health", methods=["GET"])
     def api_health():
-        return jsonify(
-            {
-                "ok": True,
-                "vercel": is_vercel,
-                "supabase_configured": bool(os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")),
-                "redis_configured": bool(os.environ.get("REDIS_URL")),
-                "drive_configured": get_drive_status().get("configured", False),
-            }
-        )
+        payload = {
+            "ok": True,
+            "vercel": is_vercel,
+            "supabase_configured": bool(os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")),
+            "redis_configured": bool(os.environ.get("REDIS_URL")),
+            "drive_configured": get_drive_status().get("configured", False),
+        }
+        if request.args.get("db") == "1":
+            try:
+                from database import get_connection
+                with get_connection(app.config["DB_PATH"]) as conn:
+                    row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
+                payload["db_ok"] = True
+                payload["user_count"] = int(row["cnt"]) if row else 0
+            except Exception as exc:  # noqa: BLE001
+                payload["db_ok"] = False
+                payload["db_error"] = f"{type(exc).__name__}: {exc}"
+        return jsonify(payload)
 
     @app.route("/api/drive-status", methods=["GET"])
     @login_required
