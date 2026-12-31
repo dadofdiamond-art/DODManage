@@ -1179,6 +1179,118 @@ table.data-table tr:hover td {
 }
 
 /* ============================================================
+   Skeleton Loaders (Containers, Tables, Modals & Thumbnails)
+   ============================================================ */
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.skeleton-block::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+.history-main-thumb,
+.shipping-thumb {
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.skeleton-line.sm {
+  height: 10px;
+}
+
+.skeleton-line.lg {
+  height: 16px;
+}
+
+.skeleton-pill {
+  height: 28px;
+  border-radius: 999px;
+}
+
+.skeleton-thumb-sm {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+}
+
+.skeleton-thumb-md {
+  width: 75px;
+  height: 75px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.shipping-skeleton-card {
+  pointer-events: none;
+}
+
+.shipping-skeleton-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.shipping-skeleton-left {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+}
+
+.shipping-skeleton-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  max-width: 280px;
+}
+
+.shipping-skeleton-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modal-skeleton-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 0;
+}
+
+.modal-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+@keyframes skeletonShimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* ============================================================
    Roaring Panther Waiting Loader
    ============================================================ */
 .panther-loader-overlay {

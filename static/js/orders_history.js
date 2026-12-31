@@ -236,10 +236,45 @@
     stoneSummaryBody.innerHTML = rowsHtml;
   }
 
+  function renderTableSkeletons(count = 5) {
+    if (!tbody) return;
+    let html = "";
+    for (let i = 0; i < count; i += 1) {
+      html += `
+        <tr aria-hidden="true">
+          <td><div class="skeleton-block" style="width:16px;height:16px;border-radius:4px;"></div></td>
+          <td><div class="skeleton-block skeleton-thumb-sm"></div></td>
+          <td><div class="skeleton-block skeleton-line" style="width:90px;"></div></td>
+          <td><div class="skeleton-block skeleton-line" style="width:110px;margin-bottom:6px;"></div><div class="skeleton-block skeleton-line sm" style="width:75px;"></div></td>
+          <td><div class="skeleton-block skeleton-line" style="width:85px;"></div></td>
+          <td><div class="skeleton-block skeleton-line" style="width:75px;"></div></td>
+          <td><div class="skeleton-block skeleton-line" style="width:95px;margin-bottom:6px;"></div><div class="skeleton-block skeleton-line sm" style="width:80px;"></div></td>
+          <td><div class="skeleton-block skeleton-pill" style="width:48px;height:22px;"></div></td>
+          <td><div style="display:flex;gap:6px;"><div class="skeleton-block skeleton-pill" style="width:52px;height:26px;"></div><div class="skeleton-block skeleton-pill" style="width:52px;height:26px;"></div></div></td>
+        </tr>`;
+    }
+    tbody.innerHTML = html;
+  }
+
+  function renderModalSkeleton() {
+    return `
+      <div class="modal-skeleton-wrap" aria-hidden="true">
+        <div class="skeleton-block skeleton-line lg" style="width:42%;"></div>
+        <div class="modal-skeleton-grid">
+          <div class="skeleton-block" style="height:44px;"></div>
+          <div class="skeleton-block" style="height:44px;"></div>
+          <div class="skeleton-block" style="height:44px;"></div>
+          <div class="skeleton-block" style="height:44px;"></div>
+        </div>
+        <div class="skeleton-block" style="height:120px;"></div>
+      </div>`;
+  }
+
   async function runSearch(query) {
     if (stoneSummaryCard) {
       stoneSummaryCard.classList.add("hidden");
     }
+    renderTableSkeletons(5);
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (dateRangeFilter && dateRangeFilter.value) {
@@ -313,7 +348,7 @@
 
   async function openOrderModal(orderId) {
     modalTitle.textContent = `Order ${orderId}`;
-    modalBody.innerHTML = "<p>Loading order details...</p>";
+    modalBody.innerHTML = renderModalSkeleton();
     modal.classList.add("open");
 
     try {
@@ -458,7 +493,7 @@
   async function openOrderEditorById(orderId) {
     modal.classList.add("open");
     modalTitle.textContent = `Edit Order ${orderId}`;
-    modalBody.innerHTML = "<p>Loading order editor...</p>";
+    modalBody.innerHTML = renderModalSkeleton();
     try {
       const resp = await fetch(`/api/orders/${encodeURIComponent(orderId)}`);
       const data = await resp.json();
