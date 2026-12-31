@@ -57,7 +57,12 @@ def _get_pg_pool():
     with _POOL_LOCK:
         if _PG_POOL is not None and _PG_POOL_DSN == dsn:
             return _PG_POOL
-        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=12, dsn=dsn)
+        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(
+            minconn=1,
+            maxconn=12,
+            dsn=dsn,
+            connect_timeout=5,
+        )
         _PG_POOL_DSN = dsn
         return _PG_POOL
 

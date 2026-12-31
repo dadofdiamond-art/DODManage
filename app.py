@@ -423,10 +423,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     os.makedirs(app.config["MOREN_PDF_DIR"], exist_ok=True)
     os.makedirs(app.config["PRIDEAUX_UPLOAD_DIR"], exist_ok=True)
     os.makedirs(app.config["PRIDEAUX_PDF_DIR"], exist_ok=True)
-    init_db(app.config["DB_PATH"])
-    init_db(app.config["MOREN_DB_PATH"])
-    init_db(app.config["PRIDEAUX_DB_PATH"])
-    init_auth_tables(app.config["DB_PATH"])
+    try:
+        init_db(app.config["DB_PATH"])
+        init_db(app.config["MOREN_DB_PATH"])
+        init_db(app.config["PRIDEAUX_DB_PATH"])
+        init_auth_tables(app.config["DB_PATH"])
+    except Exception as exc:  # noqa: BLE001
+        if app.config.get("TESTING"):
+            raise
+        app.logger.error("Database initialization deferred due to startup error: %s", exc)
 
     def _get_active_store() -> tuple[dict[str, Any], str, str, str]:
         store_key = str(session.get("store") or "dod").strip().lower()
