@@ -18,43 +18,442 @@ except ImportError:  # pragma: no cover
     sync_playwright = None  # type: ignore
 
 
+def _safe_basename(path: str | None) -> str:
+    return (path or "").replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def _hex_to_rgb(hex_color: str | None, default: tuple[int, int, int] = (63, 7, 12)) -> tuple[int, int, int]:
+    raw = (hex_color or "").strip().lstrip("#")
+    if len(raw) == 6:
+        try:
+            return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
+        except ValueError:
+            pass
+    return default
+
+
+def _safe_pdf_text(val: Any) -> str:
+    if val is None:
+        return ""
+    return str(val).encode("latin-1", "replace").decode("latin-1")
+
+
+def _data_uri_to_pil_image(data_uri: str | None):
+    if not data_uri or not isinstance(data_uri, str) or not data_uri.startswith("data:"):
+        return None
+    try:
+        from PIL import Image, ImageOps
+
+        _header, b64 = data_uri.split(",", 1)
+        raw = base64.b64decode(b64)
+        im = Image.open(io.BytesIO(raw))
+        im = ImageOps.exif_transpose(im)
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGB")
+        return im
+    except Exception:
+        return None
+
+
+def _draw_image_contained(pdf: Any, img_src: str | None, x: float, y: float, w: float, h: float, pad: float = 1.0) -> bool:
+    im = _data_uri_to_pil_image(img_src)
+    if im is None:
+        return False
+    iw, ih = im.size
+    if iw <= 0 or ih <= 0:
+        return False
+    avail_w = max(1.0, w - 2 * pad)
+    avail_h = max(1.0, h - 2 * pad)
+    scale = min(avail_w / iw, avail_h / ih)
+    draw_w = iw * scale
+    draw_h = ih * scale
+    draw_x = x + (w - draw_w) / 2.0
+    draw_y = y + (h - draw_h) / 2.0
+    buf = io.BytesIO()
+    save_im = im.convert("RGB") if im.mode != "RGB" else im
+    save_im.save(buf, format="JPEG", quality=88)
+    buf.seek(0)
+    pdf.image(buf, x=draw_x, y=draw_y, w=draw_w, h=draw_h)
+    return True
+
+
+def _draw_stone_table_fpdf(
+    pdf: Any,
+    title: str,
+    stones: list[dict[str, Any]],
+    totals: dict[str, Any],
+    x: float,
+    total_w: float,
+    primary_rgb: tuple[int, int, int],
+    tint_rgb: tuple[int, int, int],
+    compact: bool = False,
+) -> None:
+    if not stones:
+        return
+    if pdf.get_y() > (pdf.h - 24):
+        pdf.add_page()
+    pdf.ln(1.5 if compact else 2.5)
+    pdf.set_x(x)
+    pdf.set_font("Helvetica", "B", 7.5 if compact else 9.5)
+    pdf.set_text_color(*primary_rgb)
+    pdf.cell(total_w, 4.5 if compact else 5.5, title, new_x="LMARGIN", new_y="NEXT")
+
+    col_ratios = [0.04, 0.13, 0.10, 0.09, 0.08, 0.08, 0.08, 0.14, 0.06, 0.20]
+    col_widths = [total_w * r for r in col_ratios]
+    headers = ["#", "Stone Type", "Shape", "Size(mm)", "Carat", "Color", "Clarity", "IGI Cert", "Qty", "Remark"]
+    row_h = 4.2 if compact else 5.2
+
+    pdf.set_x(x)
+    pdf.set_fill_color(*primary_rgb)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 6.2 if compact else 7.5)
+    for hw, htext in zip(col_widths, headers):
+        pdf.cell(hw, row_h, htext, border=1, align="C", fill=True)
+    pdf.ln()
+
+    pdf.set_text_color(17, 24, 39)
+    pdf.set_font("Helvetica", "", 6.2 if compact else 7.5)
+    for idx, s in enumerate(stones, start=1):
+        if pdf.get_y() > (pdf.h - 14):
+            pdf.add_page()
+        pdf.set_x(x)
+        vals = [
+            str(idx),
+            _safe_pdf_text(s.get("stone_type") or ""),
+            _safe_pdf_text(s.get("shape") or ""),
+            _safe_pdf_text(s.get("size_mm") or ""),
+            _safe_pdf_text(s.get("carat_weight") or ""),
+            _safe_pdf_text(s.get("color") or ""),
+            _safe_pdf_text(s.get("clarity") or ""),
+            _safe_pdf_text(s.get("igi_certificate") or ""),
+            _safe_pdf_text(s.get("quantity") or ""),
+            _safe_pdf_text(s.get("other_remark") or ""),
+        ]
+        for cw, cval in zip(col_widths, vals):
+            max_chars = max(3, int(cw / (1.35 if compact else 1.55)))
+            disp = cval if len(cval) <= max_chars else cval[: max_chars - 1] + "."
+            pdf.cell(cw, row_h, disp, border=1, align="C")
+        pdf.ln()
+
+    t_qty = "" if totals.get("total_qty") == "—" else str(totals.get("total_qty", ""))
+    t_ct = "" if totals.get("total_carat") == "—" else str(totals.get("total_carat", ""))
+    pdf.set_x(x)
+    pdf.set_fill_color(*tint_rgb)
+    pdf.set_text_color(*primary_rgb)
+    pdf.set_font("Helvetica", "B", 6.2 if compact else 7.5)
+    pdf.cell(
+        total_w,
+        row_h,
+        _safe_pdf_text(f"Total Stones: {t_qty}   |   Total Carat Weight: {t_ct}"),
+        border=1,
+        align="R",
+        fill=True,
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.set_text_color(17, 24, 39)
+
+
+def _render_single_ctx_fpdf(pdf: Any, ctx: dict[str, Any], pdf_type: str) -> None:
+    pdf.add_page()
+    margin = 6.0 if pdf_type == "work" else 10.0
+    total_w = pdf.w - 2 * margin
+    primary_rgb = _hex_to_rgb(ctx.get("theme_color"), (63, 7, 12))
+    tint_rgb = _hex_to_rgb(ctx.get("theme_tint"), (253, 246, 246))
+
+    if pdf_type == "work":
+        rows = [
+            ("CAD No.:", ctx.get("cad_image_no")),
+            ("Factory Name:", ctx.get("factory_name")),
+            ("Person Name:", ctx.get("person_name")),
+            ("Order No.:", ctx.get("order_id")),
+            ("Item:", ctx.get("product_type")),
+            ("Factory Rec. Date:", ctx.get("factory_receiving_date")),
+            ("Quantity:", ctx.get("quantity")),
+            ("Metal Option:", ctx.get("metal_option")),
+            ("Metal Tone:", ctx.get("metal_tone")),
+            ("Band Tone:", ctx.get("band_tone")),
+            ("Prong Tone:", ctx.get("prong_tone")),
+            ("Basket Tone:", ctx.get("basket_tone")),
+            ("Center Engraving:", ctx.get("engraving")),
+            ("Side Engraving:", ctx.get("side_engraving")),
+            ("Size:", ctx.get("size_or_closure")),
+        ]
+        qr_src = ctx.get("qr_data_uri")
+        row_h = 5.4
+        font_sz = 8.0
+    else:
+        rows = [
+            ("CAD Image No.:", ctx.get("cad_image_no")),
+            ("Factory Name:", ctx.get("factory_name")),
+            ("Person Name:", ctx.get("person_name")),
+            ("Order No. :", ctx.get("order_id")),
+            ("SKU :", ctx.get("product_sku")),
+            ("Delivery Date:", ctx.get("dispatch_date")),
+            ("Order Placing Date:", ctx.get("order_placing_date")),
+            ("Factory Rec. Date:", ctx.get("factory_receiving_date")),
+            ("Customer Name:", ctx.get("customer_name")),
+            ("Mobile:", ctx.get("mobile_number")),
+            ("Email:", ctx.get("email")),
+            ("Address:", ctx.get("living_address")),
+            ("Items:", ctx.get("product_type")),
+            ("Metal Option:", ctx.get("metal_option")),
+            ("Metal Tone:", ctx.get("metal_tone")),
+            ("Band Tone:", ctx.get("band_tone")),
+            ("Prong Tone:", ctx.get("prong_tone")),
+            ("Basket Tone:", ctx.get("basket_tone")),
+            ("Quantity:", ctx.get("quantity")),
+            ("Center Engraving:", ctx.get("engraving")),
+            ("Side Engraving:", ctx.get("side_engraving")),
+            ("Size:", ctx.get("size_or_closure")),
+        ]
+        videos = ctx.get("videos") or []
+        qr_src = (videos[0].get("qr_data_uri") if videos else None) or ctx.get("qr_data_uri")
+        row_h = 5.8
+        font_sz = 8.5
+
+    label_w = total_w * 0.19
+    val_w = total_w * 0.25
+    qr_w = total_w * 0.14
+    img_w = total_w - label_w - val_w - qr_w
+
+    start_y = margin
+    pdf.set_xy(margin, start_y)
+    pdf.set_draw_color(180, 180, 180)
+
+    # Top 3 rows share QR box
+    for idx in range(3):
+        lbl, val = rows[idx]
+        y = start_y + idx * row_h
+        pdf.set_xy(margin, y)
+        pdf.set_fill_color(*tint_rgb)
+        pdf.set_text_color(*primary_rgb)
+        pdf.set_font("Helvetica", "B", font_sz)
+        pdf.cell(label_w, row_h, _safe_pdf_text(lbl), border=1, fill=True)
+        pdf.set_text_color(17, 24, 39)
+        pdf.set_font("Helvetica", "", font_sz)
+        sval = _safe_pdf_text(val)
+        pdf.cell(val_w, row_h, sval[:28], border=1)
+
+    qr_x = margin + label_w + val_w
+    qr_h = row_h * 3
+    pdf.rect(qr_x, start_y, qr_w, qr_h)
+    _draw_image_contained(pdf, qr_src, qr_x, start_y, qr_w, qr_h, pad=1.0)
+
+    # Remaining rows span val_w + qr_w
+    for idx in range(3, len(rows)):
+        lbl, val = rows[idx]
+        y = start_y + idx * row_h
+        pdf.set_xy(margin, y)
+        pdf.set_fill_color(*tint_rgb)
+        pdf.set_text_color(*primary_rgb)
+        pdf.set_font("Helvetica", "B", font_sz)
+        pdf.cell(label_w, row_h, _safe_pdf_text(lbl), border=1, fill=True)
+        pdf.set_text_color(17, 24, 39)
+        pdf.set_font("Helvetica", "", font_sz)
+        sval = _safe_pdf_text(val)
+        pdf.cell(val_w + qr_w, row_h, sval[:46], border=1)
+
+    # Main image box on right
+    img_x = margin + label_w + val_w + qr_w
+    img_h = row_h * len(rows)
+    pdf.rect(img_x, start_y, img_w, img_h)
+    main_img = ctx.get("main_image")
+    if not (main_img and _draw_image_contained(pdf, main_img.get("src"), img_x, start_y, img_w, img_h, pad=1.5)):
+        pdf.set_xy(img_x, start_y + img_h / 2 - 3)
+        pdf.set_text_color(107, 114, 128)
+        pdf.set_font("Helvetica", "", 8)
+        pdf.cell(img_w, 6, "No Reference Image", align="C")
+
+    # Remarks row full width
+    rem_y = start_y + img_h
+    pdf.set_xy(margin, rem_y)
+    remarks_text = _safe_pdf_text(ctx.get("special_requirements") or "")
+    rem_lines = max(1, (len(remarks_text) // 85) + 1)
+    rem_h = max(row_h, rem_lines * 4.5 + 1.5)
+    pdf.set_fill_color(*tint_rgb)
+    pdf.set_text_color(*primary_rgb)
+    pdf.set_font("Helvetica", "B", font_sz)
+    pdf.cell(label_w, rem_h, "Remarks:", border=1, fill=True)
+    pdf.set_text_color(17, 24, 39)
+    pdf.set_font("Helvetica", "", font_sz)
+    pdf.multi_cell(total_w - label_w, rem_h if rem_lines == 1 else 4.5, remarks_text, border=1)
+    pdf.set_y(rem_y + rem_h)
+
+    _draw_stone_table_fpdf(
+        pdf, "Center Stone", ctx.get("center_stones") or [], ctx.get("center_totals") or {},
+        margin, total_w, primary_rgb, tint_rgb, compact=(pdf_type == "work")
+    )
+    _draw_stone_table_fpdf(
+        pdf, "Side Stone", ctx.get("side_stones") or [], ctx.get("side_totals") or {},
+        margin, total_w, primary_rgb, tint_rgb, compact=(pdf_type == "work")
+    )
+
+    extra_images = ctx.get("extra_images") or []
+    if extra_images:
+        if pdf.get_y() > pdf.h - 45:
+            pdf.add_page()
+        pdf.ln(3)
+        pdf.set_x(margin)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_text_color(*primary_rgb)
+        pdf.cell(total_w, 5.5, f"Additional Images ({len(extra_images)})", new_x="LMARGIN", new_y="NEXT")
+        cols = 3
+        gap = 3.0
+        card_w = (total_w - gap * (cols - 1)) / cols
+        card_h = 38.0
+        y_base = pdf.get_y() + 1
+        for i, eimg in enumerate(extra_images):
+            col_i = i % cols
+            if i > 0 and col_i == 0:
+                y_base += card_h + 7
+                if y_base + card_h > pdf.h - 10:
+                    pdf.add_page()
+                    y_base = margin
+            cx = margin + col_i * (card_w + gap)
+            pdf.rect(cx, y_base, card_w, card_h)
+            _draw_image_contained(pdf, eimg.get("src"), cx, y_base, card_w, card_h, pad=1.0)
+            pdf.set_xy(cx, y_base + card_h + 0.5)
+            pdf.set_font("Helvetica", "", 6.5)
+            pdf.set_text_color(107, 114, 128)
+            pdf.cell(card_w, 4, _safe_pdf_text(f"Ref #{i + 1} - {eimg.get('filename', '')}")[:35], align="C")
+        pdf.set_y(y_base + card_h + 7)
+
+    videos = ctx.get("videos") or []
+    if videos:
+        if pdf.get_y() > pdf.h - 20:
+            pdf.add_page()
+        pdf.ln(2)
+        pdf.set_x(margin)
+        pdf.set_font("Helvetica", "B", 8)
+        pdf.set_text_color(*primary_rgb)
+        pdf.cell(26, 6, "Video Links:", border=1, fill=True)
+        v_text = " | ".join(
+            f"Video #{v['index']}: {v.get('drive_view_link') or 'Stored locally'}" for v in videos
+        )
+        pdf.set_text_color(17, 24, 39)
+        pdf.set_font("Helvetica", "", 7.5)
+        pdf.multi_cell(total_w - 26, 6, _safe_pdf_text(v_text), border=1)
+
+
+def _render_bulk_4up_fpdf(pdf: Any, contexts: list[dict[str, Any]]) -> None:
+    margin = 4.0
+    gap = 3.0
+    quad_w = (pdf.w - 2 * margin - gap) / 2.0
+    quad_h = (pdf.h - 2 * margin - gap) / 2.0
+
+    for idx, ctx in enumerate(contexts):
+        slot = idx % 4
+        if slot == 0:
+            pdf.add_page()
+        col = slot % 2
+        row = slot // 2
+        qx = margin + col * (quad_w + gap)
+        qy = margin + row * (quad_h + gap)
+        primary_rgb = _hex_to_rgb(ctx.get("theme_color"), (63, 7, 12))
+        tint_rgb = _hex_to_rgb(ctx.get("theme_tint"), (253, 246, 246))
+
+        pdf.set_draw_color(150, 150, 150)
+        pdf.rect(qx, qy, quad_w, quad_h)
+
+        rows = [
+            ("CAD No.:", ctx.get("cad_image_no")),
+            ("Factory:", ctx.get("factory_name")),
+            ("Person:", ctx.get("person_name")),
+            ("Order No.:", ctx.get("order_id")),
+            ("Item:", ctx.get("product_type")),
+            ("Rec Date:", ctx.get("factory_receiving_date")),
+            ("Qty:", ctx.get("quantity")),
+            ("Metal:", f"{ctx.get('metal_option', '')} / {ctx.get('metal_tone', '')}"),
+            ("Tones:", f"B:{ctx.get('band_tone','')} P:{ctx.get('prong_tone','')} K:{ctx.get('basket_tone','')}"),
+            ("C. Eng:", ctx.get("engraving")),
+            ("S. Eng:", ctx.get("side_engraving")),
+            ("Size:", ctx.get("size_or_closure")),
+        ]
+        lbl_w = quad_w * 0.17
+        val_w = quad_w * 0.30
+        qr_w = quad_w * 0.14
+        img_w = quad_w - lbl_w - val_w - qr_w
+        rh = 4.3
+
+        for r_i, (lbl, val) in enumerate(rows):
+            ry = qy + r_i * rh
+            pdf.set_xy(qx, ry)
+            pdf.set_fill_color(*tint_rgb)
+            pdf.set_text_color(*primary_rgb)
+            pdf.set_font("Helvetica", "B", 6.2)
+            pdf.cell(lbl_w, rh, _safe_pdf_text(lbl), border=1, fill=True)
+            pdf.set_text_color(17, 24, 39)
+            pdf.set_font("Helvetica", "", 6.2)
+            w_cell = val_w if r_i < 3 else (val_w + qr_w)
+            pdf.cell(w_cell, rh, _safe_pdf_text(val)[:32], border=1)
+
+        pdf.rect(qx + lbl_w + val_w, qy, qr_w, rh * 3)
+        _draw_image_contained(pdf, ctx.get("qr_data_uri"), qx + lbl_w + val_w, qy, qr_w, rh * 3, pad=0.6)
+
+        img_x = qx + lbl_w + val_w + qr_w
+        img_h = rh * len(rows)
+        pdf.rect(img_x, qy, img_w, img_h)
+        main_img = ctx.get("main_image")
+        if not (main_img and _draw_image_contained(pdf, main_img.get("src"), img_x, qy, img_w, img_h, pad=0.8)):
+            pdf.set_xy(img_x, qy + img_h / 2 - 2)
+            pdf.set_text_color(107, 114, 128)
+            pdf.set_font("Helvetica", "", 6.5)
+            pdf.cell(img_w, 4, "No Image", align="C")
+
+        rem_y = qy + img_h
+        pdf.set_xy(qx, rem_y)
+        pdf.set_fill_color(*tint_rgb)
+        pdf.set_text_color(*primary_rgb)
+        pdf.set_font("Helvetica", "B", 6.2)
+        pdf.cell(lbl_w, rh, "Remarks:", border=1, fill=True)
+        pdf.set_text_color(17, 24, 39)
+        pdf.set_font("Helvetica", "", 6.0)
+        pdf.cell(quad_w - lbl_w, rh, _safe_pdf_text(ctx.get("special_requirements"))[:72], border=1)
+
+        # Compact stones line below remarks
+        stone_y = rem_y + rh + 0.8
+        pdf.set_xy(qx + 1, stone_y)
+        c_stones = ctx.get("center_stones") or []
+        s_stones = ctx.get("side_stones") or []
+        c_summary = "; ".join(
+            f"{s.get('stone_type','')} {s.get('shape','')} {s.get('size_mm','')} {s.get('carat_weight','')} x{s.get('quantity','')}"
+            for s in c_stones
+        )
+        s_summary = "; ".join(
+            f"{s.get('stone_type','')} {s.get('shape','')} {s.get('size_mm','')} {s.get('carat_weight','')} x{s.get('quantity','')}"
+            for s in s_stones
+        )
+        stone_txt = ""
+        if c_summary:
+            stone_txt += f"Center: {c_summary}\n"
+        if s_summary:
+            stone_txt += f"Side: {s_summary}"
+        if stone_txt:
+            pdf.set_font("Helvetica", "", 5.8)
+            pdf.set_text_color(17, 24, 39)
+            pdf.multi_cell(quad_w - 2, 3.3, _safe_pdf_text(stone_txt.strip()))
+
+
 def _render_fallback_pdf_from_orders(
     orders_data: list[dict[str, Any]],
     output_path: str,
     title: str = "Order Sheet",
     landscape: bool = False,
+    pdf_type: str = "work",
+    store_config: dict[str, Any] | None = None,
 ) -> None:
-    """Pure-Python fpdf2 fallback when headless Chromium is unavailable (e.g. Vercel)."""
+    """Pure-Python fpdf2 renderer matching Our/Work PDF fields & images when Chromium is unavailable."""
     from fpdf import FPDF
 
+    contexts = [build_workshop_context(order, store_config=store_config) for order in orders_data]
     pdf = FPDF(orientation="L" if landscape else "P", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=10)
-    for order in orders_data:
-        pdf.add_page()
-        pdf.set_font("Helvetica", "B", 14)
-        pdf.cell(0, 8, f"{title} - {order.get('order_id', '')}", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_font("Helvetica", "", 10)
-        item = order.get("item") or order
-        fields = [
-            ("Customer", order.get("customer_name")),
-            ("CAD No.", item.get("cad_image_no")),
-            ("Factory", order.get("factory_name")),
-            ("Person", order.get("person_name")),
-            ("Product", item.get("product_type")),
-            ("SKU", item.get("product_sku")),
-            ("Quantity", item.get("quantity")),
-            ("Metal", f"{item.get('metal_option', '')} ({item.get('metal_tone', '')})"),
-            ("Size", item.get("size_or_closure")),
-            ("Engraving", item.get("engraving")),
-            ("Side Engraving", item.get("side_engraving")),
-            ("Dispatch Date", order.get("dispatch_date")),
-            ("Remarks", item.get("special_requirements")),
-        ]
-        for label, val in fields:
-            if val is not None and str(val).strip():
-                safe_val = str(val).encode("latin-1", "replace").decode("latin-1")
-                pdf.cell(40, 6, f"{label}:", border=1)
-                pdf.cell(0, 6, safe_val, border=1, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_auto_page_break(auto=True, margin=6 if pdf_type == "work" else 10)
+    if landscape:
+        _render_bulk_4up_fpdf(pdf, contexts)
+    else:
+        for ctx in contexts:
+            _render_single_ctx_fpdf(pdf, ctx, pdf_type=pdf_type)
     pdf.output(output_path)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -131,7 +530,7 @@ def build_workshop_context(
     item = workshop_order.get("item") or {}
     raw_images = workshop_order.get("images", [])
     has_explicit_slots = any(
-        os.path.basename(img.get("local_temp_path") or "").startswith(("main_", "extra_"))
+        _safe_basename(img.get("local_temp_path")).startswith(("main_", "extra_"))
         for img in raw_images
     )
     main_image: dict[str, Any] | None = None
@@ -140,9 +539,21 @@ def build_workshop_context(
     for idx, img in enumerate(raw_images, start=1):
         local_path = img.get("local_temp_path") or ""
         data_uri = file_to_data_uri(local_path)
+        drive_file_id = img.get("drive_file_id") or ""
+        if not data_uri and drive_file_id:
+            try:
+                from drive_uploader import download_drive_file
+
+                raw_bytes, mime_type, _fname = download_drive_file(drive_file_id)
+                if raw_bytes:
+                    if not mime_type or not mime_type.startswith("image/"):
+                        mime_type = "image/jpeg"
+                    data_uri = f"data:{mime_type};base64,{base64.b64encode(raw_bytes).decode('ascii')}"
+            except Exception:
+                pass
         drive_link = img.get("drive_view_link") or ""
         if data_uri or drive_link:
-            filename = os.path.basename(local_path) if local_path else f"Image {idx}"
+            filename = _safe_basename(local_path) if local_path else f"Image {idx}"
             item_ctx = {
                 "index": idx,
                 "filename": filename,
@@ -359,6 +770,8 @@ def generate_order_pdf(
             [workshop_order],
             pdf_path,
             title="Our PDF" if pdf_type == "our" else "Work PDF",
+            pdf_type=pdf_type,
+            store_config=store_config,
         )
 
     return pdf_path
@@ -398,6 +811,8 @@ def generate_bulk_workpdf(
             output_path,
             title="Bulk Work PDF",
             landscape=True,
+            pdf_type="work",
+            store_config=store_config,
         )
 
     return output_path
@@ -442,7 +857,11 @@ def generate_both_order_pdfs(
             finally:
                 browser.close()
     except Exception:
-        _render_fallback_pdf_from_orders([order_data], workpdf_path, title="Work PDF")
-        _render_fallback_pdf_from_orders([order_data], ourpdf_path, title="Our PDF")
+        _render_fallback_pdf_from_orders(
+            [order_data], workpdf_path, title="Work PDF", pdf_type="work", store_config=store_config
+        )
+        _render_fallback_pdf_from_orders(
+            [order_data], ourpdf_path, title="Our PDF", pdf_type="our", store_config=store_config
+        )
 
     return {"workpdf_path": workpdf_path, "ourpdf_path": ourpdf_path}

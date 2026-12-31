@@ -1307,7 +1307,7 @@ def test_diamond_calculator_sidebar_page_grouping_and_whatsapp(app_client):
     assert "offsetFrom14k: 0.8" in price_js
     assert "15.0" in price_js
     assert "9818" in price_js
-    for rate_str in ('"Moissanite": 2000', '"Fancy/Color Moissanite": 4000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"Gemstone": 3000', '"CZ": 550'):
+    for rate_str in ('"Moissanite": 1500', '"Color Moissanite": 3000', '"Fancy Cut Moissanite": 4000', '"Lab Grown Diamond": 11000', '"Color Lab Grown Diamond": 15000', '"Fancy Lab Grown": 20000', '"Color Stone": 700', '"Gemstone": 3000', '"CZ": 550'):
         assert rate_str in price_js
     assert "copy-price-cell" in price_js
     assert "getEffectiveShipping" in price_js
