@@ -110,3 +110,67 @@
     </a>
   </div>
 </aside>
+
+<div id="pantherLoaderOverlay" class="panther-loader-overlay" aria-hidden="true" role="status" aria-live="polite">
+  <div class="panther-loader-card">
+    <div class="panther-roar-stage">
+      <span class="panther-roar-wave wave-1"></span>
+      <span class="panther-roar-wave wave-2"></span>
+      <span class="panther-roar-wave wave-3"></span>
+      <svg class="panther-svg" viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="pantherFur" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#2b2d38" />
+            <stop offset="55%" stop-color="#14151c" />
+            <stop offset="100%" stop-color="#090a0e" />
+          </linearGradient>
+          <linearGradient id="pantherMane" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#3f4354" />
+            <stop offset="100%" stop-color="#111218" />
+          </linearGradient>
+          <linearGradient id="roarGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#ef4444" />
+          </linearGradient>
+        </defs>
+        <!-- Panther Head & Ears -->
+        <g class="panther-head-group">
+          <path d="M36 52 L22 18 L62 34 Z" fill="url(#pantherFur)" stroke="#4b5563" stroke-width="2" stroke-linejoin="round" />
+          <path d="M144 52 L158 18 L118 34 Z" fill="url(#pantherFur)" stroke="#4b5563" stroke-width="2" stroke-linejoin="round" />
+          <path d="M36 46 L29 26 L53 36 Z" fill="#374151" />
+          <path d="M144 46 L151 26 L127 36 Z" fill="#374151" />
+          <!-- Main Cranium -->
+          <path d="M34 62 C34 32, 146 32, 146 62 C152 84, 145 108, 128 122 L52 122 C35 108, 28 84, 34 62 Z" fill="url(#pantherFur)" stroke="#4b5563" stroke-width="2" />
+          <!-- Brow & Cheek Contours -->
+          <path d="M46 62 Q66 52 82 68" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round" />
+          <path d="M134 62 Q114 52 98 68" fill="none" stroke="#6b7280" stroke-width="2.2" stroke-linecap="round" />
+          <!-- Glowing Fierce Eyes -->
+          <polygon points="52,69 77,74 68,81 51,77" fill="#fbbf24" class="panther-eye" />
+          <polygon points="128,69 103,74 112,81 129,77" fill="#fbbf24" class="panther-eye" />
+          <circle cx="64" cy="75" r="2.2" fill="#111827" />
+          <circle cx="116" cy="75" r="2.2" fill="#111827" />
+          <!-- Nose Bridge & Nose -->
+          <path d="M81 68 L99 68 L95 92 L85 92 Z" fill="url(#pantherMane)" />
+          <polygon points="81,92 99,92 90,101" fill="#9ca3af" />
+          <!-- Upper Snarl Lip & Upper Fangs -->
+          <path d="M56 108 Q74 98 90 105 Q106 98 124 108 L118 118 Q90 112 62 118 Z" fill="#1f2937" stroke="#4b5563" stroke-width="1.5" />
+          <polygon points="69,113 75,113 72,129" fill="#f9fafb" />
+          <polygon points="105,113 111,113 108,129" fill="#f9fafb" />
+          <polygon points="79,113 84,113 81.5,121" fill="#e5e7eb" />
+          <polygon points="96,113 101,113 98.5,121" fill="#e5e7eb" />
+        </g>
+        <!-- Animated Roaring Lower Jaw & Throat -->
+        <g class="panther-jaw-group">
+          <ellipse cx="90" cy="127" rx="26" ry="19" fill="#7f1d1d" />
+          <ellipse cx="90" cy="129" rx="18" ry="12" fill="url(#roarGlow)" opacity="0.55" class="panther-roar-core" />
+          <path d="M58 118 Q90 158 122 118 L114 146 Q90 162 66 146 Z" fill="url(#pantherFur)" stroke="#4b5563" stroke-width="2" />
+          <!-- Lower Fangs -->
+          <polygon points="71,138 77,138 74,123" fill="#f9fafb" />
+          <polygon points="103,138 109,138 106,123" fill="#f9fafb" />
+          <path d="M80 137 Q90 132 100 137" fill="none" stroke="#f87171" stroke-width="3" stroke-linecap="round" />
+        </g>
+      </svg>
+    </div>
+    <div id="pantherLoaderText" class="panther-loader-text">Processing...</div>
+  </div>
+</div>

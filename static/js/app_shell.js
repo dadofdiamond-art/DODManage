@@ -88,4 +88,77 @@
     },
     { passive: false }
   );
+
+  // Global Roaring Panther Waiting Loader
+  const loaderOverlay = document.getElementById("pantherLoaderOverlay");
+  const loaderTextEl = document.getElementById("pantherLoaderText");
+  let activeLoaderCount = 0;
+
+  function showPantherLoader(message) {
+    if (!loaderOverlay) return;
+    activeLoaderCount += 1;
+    if (loaderTextEl && message) {
+      loaderTextEl.textContent = message;
+    } else if (loaderTextEl && activeLoaderCount === 1) {
+      loaderTextEl.textContent = "Processing...";
+    }
+    loaderOverlay.classList.add("active");
+    loaderOverlay.setAttribute("aria-hidden", "false");
+  }
+
+  function hidePantherLoader(force) {
+    if (!loaderOverlay) return;
+    activeLoaderCount = force ? 0 : Math.max(0, activeLoaderCount - 1);
+    if (activeLoaderCount === 0) {
+      loaderOverlay.classList.remove("active");
+      loaderOverlay.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  window.showPantherLoader = showPantherLoader;
+  window.hidePantherLoader = hidePantherLoader;
+
+  if (typeof window.fetch === "function" && loaderOverlay) {
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const isSilent = (init && init.silentLoader) || url.includes("/api/check-order-id/");
+      if (isSilent) {
+        return nativeFetch(input, init);
+      }
+      showPantherLoader();
+      return nativeFetch(input, init).finally(() => {
+        hidePantherLoader();
+      });
+    };
+  }
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    if (
+      form &&
+      !e.defaultPrevented &&
+      !form.hasAttribute("data-no-loader") &&
+      form.getAttribute("target") !== "_blank"
+    ) {
+      showPantherLoader("Please wait...");
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const link = e.target && e.target.closest ? e.target.closest("a.sidebar-link") : null;
+    if (
+      link &&
+      link.href &&
+      !link.hasAttribute("download") &&
+      link.getAttribute("target") !== "_blank" &&
+      !link.getAttribute("href").startsWith("#")
+    ) {
+      showPantherLoader("Loading...");
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    hidePantherLoader(true);
+  });
 })();
