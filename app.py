@@ -40,7 +40,7 @@ from database import (
     update_order,
     update_shipping_details,
 )
-from drive_uploader import get_drive_status, upload_order_media, upload_pdf_files, upload_shipping_photos
+from drive_uploader import download_drive_file, get_drive_status, upload_order_media, upload_pdf_files, upload_shipping_photos
 from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
 from whatsapp_reminders import (
     evaluate_due_reminders,
@@ -1630,40 +1630,17 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         pdf_type = "our" if request.args.get("type") == "our" else "work"
         return _serve_order_pdf(order_id, pdf_type)
 
-    @app.route("/uploads/<order_id>/<filename>", methods=["GET"])
-    @login_required
-    def serve_local_upload(order_id: str, filename: str):
-        _store_cfg, _db_path, upload_dir, _pdf_dir = _get_active_store()
-        safe_id = secure_filename(order_id)
-        safe_name = secure_filename(filename)
-        file_path = os.path.join(upload_dir, safe_id, safe_name)
-        if not os.path.isfile(file_path):
-            order = get_order_by_id(order_id, db_path=_db_path)
-            if order:
-                for media in order.get("media", []):
-                    local_name = os.path.basename(media.get("local_temp_path") or "")
-                    if local_name == safe_name or (not local_name and media.get("drive_file_id")):
-                        fid = media.get("drive_file_id")
-                        if fid and request.args.get("thumb"):
-                            return redirect(f"https://drive.google.com/thumbnail?id={fid}&sz=w400")
-                        if media.get("drive_view_link"):
-                            return redirect(media["drive_view_link"])
-                        if fid:
-                            return redirect(f"https://drive.google.com/uc?export=view&id={fid}")
-            return jsonify({"error": "File not found."}), 404
-
-        thumb_raw = request.args.get("thumb", "").strip()
+    def _serve_local_or_thumb(file_path: str, thumb_raw: str, cache_dir: str, cache_key: str):
         if thumb_raw.isdigit():
             thumb_size = max(48, min(400, int(thumb_raw)))
-            ext = os.path.splitext(safe_name)[1].lower()
-            if ext in ALLOWED_IMAGE_EXTENSIONS:
-                thumb_dir = os.path.join(upload_dir, safe_id, "_thumbs")
-                thumb_path = os.path.join(thumb_dir, f"{thumb_size}_{safe_name}.jpg")
+            ext = os.path.splitext(file_path)[1].lower()
+            if ext in ALLOWED_IMAGE_EXTENSIONS or ext in (".bin", ""):
+                thumb_path = os.path.join(cache_dir, f"{thumb_size}_{cache_key}.jpg")
                 try:
                     if not os.path.isfile(thumb_path) or os.path.getmtime(thumb_path) < os.path.getmtime(file_path):
                         from PIL import Image, ImageOps
 
-                        os.makedirs(thumb_dir, exist_ok=True)
+                        os.makedirs(cache_dir, exist_ok=True)
                         with Image.open(file_path) as im:
                             im = ImageOps.exif_transpose(im).convert("RGB")
                             im.thumbnail((thumb_size, thumb_size), Image.Resampling.LANCZOS)
@@ -1671,8 +1648,64 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     return send_file(thumb_path, mimetype="image/jpeg", max_age=86400, conditional=True)
                 except Exception:
                     pass
-
         return send_file(file_path, max_age=86400, conditional=True)
+
+    def _serve_drive_image_by_id(file_id: str, upload_dir: str, thumb_raw: str = ""):
+        safe_fid = secure_filename(file_id)
+        if not safe_fid:
+            return jsonify({"error": "Invalid file id."}), 400
+        drive_cache_dir = os.path.join(upload_dir, "_drive_cache")
+        os.makedirs(drive_cache_dir, exist_ok=True)
+        cached_raw = None
+        for entry in os.listdir(drive_cache_dir):
+            if entry.startswith(f"{safe_fid}__"):
+                cached_raw = os.path.join(drive_cache_dir, entry)
+                break
+        if not cached_raw or not os.path.isfile(cached_raw):
+            try:
+                data, _mime, fname = download_drive_file(file_id)
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("Drive image proxy failed for %s: %s", file_id, exc)
+                return jsonify({"error": "Unable to load image from Drive."}), 404
+            ext = os.path.splitext(secure_filename(fname))[1].lower() or ".jpg"
+            cached_raw = os.path.join(drive_cache_dir, f"{safe_fid}__{ext.lstrip('.')}.{ext.lstrip('.')}")
+            with open(cached_raw, "wb") as f:
+                f.write(data)
+        return _serve_local_or_thumb(cached_raw, thumb_raw, os.path.join(drive_cache_dir, "_thumbs"), safe_fid)
+
+    @app.route("/api/drive-image/<file_id>", methods=["GET"])
+    @login_required
+    def serve_drive_image(file_id: str):
+        _store_cfg, _db_path, upload_dir, _pdf_dir = _get_active_store()
+        return _serve_drive_image_by_id(file_id, upload_dir, request.args.get("thumb", "").strip())
+
+    @app.route("/uploads/<order_id>/<filename>", methods=["GET"])
+    @login_required
+    def serve_local_upload(order_id: str, filename: str):
+        _store_cfg, _db_path, upload_dir, _pdf_dir = _get_active_store()
+        safe_id = secure_filename(order_id)
+        safe_name = secure_filename(filename)
+        file_path = os.path.join(upload_dir, safe_id, safe_name)
+        thumb_raw = request.args.get("thumb", "").strip()
+        if not os.path.isfile(file_path):
+            order = get_order_by_id(order_id, db_path=_db_path)
+            if order:
+                for media in order.get("media", []):
+                    local_name = (media.get("local_temp_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
+                    if local_name == safe_name or (not local_name and media.get("drive_file_id")):
+                        fid = media.get("drive_file_id")
+                        if fid:
+                            return _serve_drive_image_by_id(fid, upload_dir, thumb_raw)
+                        if media.get("drive_view_link"):
+                            return redirect(media["drive_view_link"])
+            return jsonify({"error": "File not found."}), 404
+
+        return _serve_local_or_thumb(
+            file_path,
+            thumb_raw,
+            os.path.join(upload_dir, safe_id, "_thumbs"),
+            safe_name,
+        )
 
     @app.after_request
     def compress_response(response):

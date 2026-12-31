@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import mimetypes
 import os
@@ -14,7 +15,7 @@ from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
+from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
@@ -190,6 +191,25 @@ MIME_OVERRIDES = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
 }
+
+
+def download_drive_file(file_id: str) -> tuple[bytes, str, str]:
+    """Download a file's bytes, mime_type, and filename from Google Drive."""
+    service = get_drive_service()
+    meta = (
+        service.files()
+        .get(fileId=file_id, fields="name,mimeType", supportsAllDrives=True)
+        .execute()
+    )
+    filename = meta.get("name") or f"{file_id}.bin"
+    mime_type = meta.get("mimeType") or "application/octet-stream"
+    request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
+    buf = io.BytesIO()
+    downloader = MediaIoBaseDownload(buf, request)
+    done = False
+    while not done:
+        _status, done = downloader.next_chunk()
+    return buf.getvalue(), mime_type, filename
 
 
 def upload_file_to_folder(

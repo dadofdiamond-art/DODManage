@@ -678,15 +678,18 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         record["shipping_statuses"] = _parse_shipping_statuses(record.get("shipping_status"))
         record["stone_details"] = _parse_stones(record.get("stone_details_json"))
 
+        def _safe_basename(path: str | None) -> str:
+            return (path or "").replace("\\", "/").rsplit("/", 1)[-1]
+
         order_imgs = images_by_order.get(record["order_id"], [])
         has_explicit_slots = any(
-            os.path.basename(img.get("local_temp_path") or "").startswith(("main_", "extra_"))
+            _safe_basename(img.get("local_temp_path")).startswith(("main_", "extra_"))
             for img in order_imgs
         )
         chosen_img = None
         if has_explicit_slots:
             for img in order_imgs:
-                if os.path.basename(img.get("local_temp_path") or "").startswith("main_"):
+                if _safe_basename(img.get("local_temp_path")).startswith("main_"):
                     chosen_img = img
                     break
         elif order_imgs:
@@ -695,8 +698,13 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         main_image_url = None
         if chosen_img:
             local_path = chosen_img.get("local_temp_path") or ""
+            base_name = _safe_basename(local_path)
             if local_path and os.path.isfile(local_path):
-                main_image_url = f"/uploads/{record['order_id']}/{os.path.basename(local_path)}"
+                main_image_url = f"/uploads/{record['order_id']}/{base_name}"
+            elif chosen_img.get("drive_file_id"):
+                main_image_url = f"/api/drive-image/{chosen_img['drive_file_id']}"
+            elif local_path:
+                main_image_url = f"/uploads/{record['order_id']}/{base_name}"
             elif chosen_img.get("drive_view_link"):
                 main_image_url = chosen_img["drive_view_link"]
         record["main_image_url"] = main_image_url

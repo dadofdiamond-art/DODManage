@@ -273,7 +273,7 @@
           rightTopExtraHtml = `<span class="days-left-badge ${daysInfo.cls}">${escapeHtml(daysInfo.text)}</span>`;
         }
 
-        const thumbSrc = o.main_image_url && o.main_image_url.startsWith("/uploads/")
+        const thumbSrc = o.main_image_url && (o.main_image_url.startsWith("/uploads/") || o.main_image_url.startsWith("/api/drive-image/"))
           ? `${o.main_image_url}?thumb=150`
           : o.main_image_url;
         const thumbHtml = thumbSrc
