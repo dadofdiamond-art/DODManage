@@ -213,9 +213,10 @@
                   </td>
                   <td>
                     {% if order.main_image_url %}
-                    <img class="history-main-thumb" src="{{ order.main_image_url }}"
+                    {% set thumb_src = (order.main_image_url + '?thumb=120') if order.main_image_url.startswith('/uploads/') else order.main_image_url %}
+                    <img class="history-main-thumb" src="{{ thumb_src }}"
                       data-preview-url="{{ order.main_image_url }}" data-order-id="{{ order.order_id }}"
-                      alt="{{ order.order_id }}" title="Click to preview main photo" />
+                      alt="{{ order.order_id }}" title="Click to preview main photo" loading="lazy" decoding="async" />
                     {% else %}
                     <div class="history-main-thumb-empty">No Photo</div>
                     {% endif %}

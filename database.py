@@ -8,8 +8,12 @@ import sqlite3
 from contextlib import contextmanager
 from typing import Any, Iterator
 
+from pg_compat import borrow_pg_connection, return_pg_connection, schema_for_db_path, use_supabase
+from redis_cache import cache_get, cache_set, invalidate_db_cache
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DB_PATH = os.path.join(BASE_DIR, "orders.db")
+_INITIALIZED_DBS: set[str] = set()
 
 
 def get_db_path(db_path: str | None = None) -> str:
@@ -20,12 +24,29 @@ def get_db_path(db_path: str | None = None) -> str:
 
 
 @contextmanager
-def get_connection(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
-    """Yield a configured SQLite connection with foreign keys enabled."""
-    conn = sqlite3.connect(get_db_path(db_path), timeout=30.0)
+def get_connection(db_path: str | None = None) -> Iterator[Any]:
+    """Yield a Supabase Postgres or configured SQLite connection."""
+    resolved = get_db_path(db_path)
+    if use_supabase():
+        schema = schema_for_db_path(resolved)
+        raw_conn, wrapper = borrow_pg_connection(schema=schema)
+        try:
+            yield wrapper
+            wrapper.commit()
+        except Exception:
+            wrapper.rollback()
+            raise
+        finally:
+            return_pg_connection(raw_conn)
+        return
+
+    conn = sqlite3.connect(resolved, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
+    conn.execute("PRAGMA cache_size = -16000;")
     try:
         yield conn
         conn.commit()
@@ -36,8 +57,12 @@ def get_connection(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def _ensure_columns(conn: sqlite3.Connection, table_name: str, columns: dict[str, str]) -> None:
-    """Safely add missing columns to an existing SQLite table."""
+def _ensure_columns(conn: Any, table_name: str, columns: dict[str, str]) -> None:
+    """Safely add missing columns to an existing SQLite or Postgres table."""
+    if use_supabase():
+        for col_name, col_type in columns.items():
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
+        return
     existing = {
         row["name"] for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
     }
@@ -47,15 +72,24 @@ def _ensure_columns(conn: sqlite3.Connection, table_name: str, columns: dict[str
 
 
 def init_db(db_path: str | None = None) -> str:
-    """Initialize orders.db with the three relational tables and indexes."""
+    """Initialize orders tables and indexes in Supabase Postgres or SQLite."""
     resolved_path = get_db_path(db_path)
-    parent = os.path.dirname(resolved_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
+    is_pg = use_supabase()
+    init_key = f"pg:{schema_for_db_path(resolved_path)}" if is_pg else resolved_path
+    if init_key in _INITIALIZED_DBS and (is_pg or os.path.isfile(resolved_path)):
+        return resolved_path
+    if not is_pg:
+        parent = os.path.dirname(resolved_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
+    pk_col = "id SERIAL PRIMARY KEY" if is_pg else "id INTEGER PRIMARY KEY AUTOINCREMENT"
+    schema_prefix = f"CREATE SCHEMA IF NOT EXISTS {schema_for_db_path(resolved_path)};" if is_pg else ""
 
     with get_connection(resolved_path) as conn:
         conn.executescript(
-            """
+            f"""
+            {schema_prefix}
             CREATE TABLE IF NOT EXISTS orders (
                 order_id TEXT PRIMARY KEY CHECK(length(order_id) <= 15),
                 customer_name TEXT NOT NULL,
@@ -78,7 +112,7 @@ def init_db(db_path: str | None = None) -> str:
             );
 
             CREATE TABLE IF NOT EXISTS order_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                {pk_col},
                 order_id TEXT NOT NULL,
                 product_type TEXT NOT NULL,
                 product_sku TEXT NOT NULL,
@@ -98,7 +132,7 @@ def init_db(db_path: str | None = None) -> str:
             );
 
             CREATE TABLE IF NOT EXISTS order_media (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                {pk_col},
                 order_id TEXT NOT NULL,
                 media_type TEXT NOT NULL CHECK(media_type IN ('image', 'video')),
                 local_temp_path TEXT,
@@ -110,7 +144,10 @@ def init_db(db_path: str | None = None) -> str:
             CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
             CREATE INDEX IF NOT EXISTS idx_order_items_sku ON order_items(product_sku);
             CREATE INDEX IF NOT EXISTS idx_order_media_order_id ON order_media(order_id);
+            CREATE INDEX IF NOT EXISTS idx_order_media_type_order ON order_media(media_type, order_id);
             CREATE INDEX IF NOT EXISTS idx_orders_customer_name ON orders(customer_name);
+            CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_orders_dispatch_date ON orders(dispatch_date);
             """
         )
         _ensure_columns(
@@ -141,6 +178,7 @@ def init_db(db_path: str | None = None) -> str:
                 "side_engraving": "TEXT",
             },
         )
+    _INITIALIZED_DBS.add(init_key)
     return resolved_path
 
 
@@ -245,6 +283,7 @@ def save_order(
                 ),
             )
 
+    invalidate_db_cache(get_db_path(db_path))
     saved = get_order_by_id(order_id, db_path=db_path)
     if saved is None:
         raise RuntimeError(f"Failed to retrieve newly saved order '{order_id}'.")
@@ -279,6 +318,10 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
     cleaned = (order_id or "").strip()
     if not cleaned:
         return None
+    resolved = get_db_path(db_path)
+    cached = cache_get(resolved, f"order:{cleaned.lower()}")
+    if cached is not None:
+        return cached
 
     with get_connection(db_path) as conn:
         order_row = conn.execute(
@@ -347,6 +390,7 @@ def get_order_by_id(order_id: str, db_path: str | None = None) -> dict[str, Any]
     result["media"] = media
     result["images"] = images
     result["videos"] = videos
+    cache_set(resolved, f"order:{cleaned.lower()}", result)
     return result
 
 
@@ -468,6 +512,7 @@ def update_order(
             ),
         )
 
+    invalidate_db_cache(get_db_path(db_path))
     return get_order_by_id(canonical_id, db_path=db_path)
 
 
@@ -495,6 +540,7 @@ def add_order_media(
                     media.get("drive_view_link"),
                 ),
             )
+    invalidate_db_cache(get_db_path(db_path))
     updated = get_order_by_id(order_id, db_path=db_path)
     return updated["media"] if updated else []
 
@@ -521,13 +567,19 @@ def delete_order_media_by_ids(
                 f"DELETE FROM order_media WHERE order_id = ? AND id IN ({placeholders})",
                 (order_id, *clean_ids),
             )
-        return deleted
+    if deleted:
+        invalidate_db_cache(get_db_path(db_path))
+    return deleted
 
 
 def list_all_orders(search_query: str | None = None, db_path: str | None = None) -> list[dict[str, Any]]:
     """List orders for the history dashboard, optionally filtering by Order ID, SKU, or Customer Name."""
-    init_db(db_path)
+    resolved = init_db(db_path)
     query = (search_query or "").strip()
+    cache_key = f"orders:{query.lower()}"
+    cached = cache_get(resolved, cache_key)
+    if cached is not None:
+        return cached
 
     base_sql = """
         SELECT
@@ -561,11 +613,18 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
             oi.side_engraving,
             oi.special_requirements,
             oi.stone_details_json,
-            COALESCE(SUM(CASE WHEN om.media_type = 'image' THEN 1 ELSE 0 END), 0) AS image_count,
-            COALESCE(SUM(CASE WHEN om.media_type = 'video' THEN 1 ELSE 0 END), 0) AS video_count
+            COALESCE(mc.image_count, 0) AS image_count,
+            COALESCE(mc.video_count, 0) AS video_count
         FROM orders o
         LEFT JOIN order_items oi ON oi.order_id = o.order_id
-        LEFT JOIN order_media om ON om.order_id = o.order_id
+        LEFT JOIN (
+            SELECT
+                order_id,
+                SUM(CASE WHEN media_type = 'image' THEN 1 ELSE 0 END) AS image_count,
+                SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END) AS video_count
+            FROM order_media
+            GROUP BY order_id
+        ) mc ON mc.order_id = o.order_id
     """
 
     params: tuple[Any, ...] = ()
@@ -574,28 +633,32 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         like_term = f"%{escaped}%"
         base_sql += """
             WHERE (
-                o.order_id LIKE ? ESCAPE '\\'
-                OR o.customer_name LIKE ? ESCAPE '\\'
-                OR COALESCE(oi.product_sku, '') LIKE ? ESCAPE '\\'
+                LOWER(o.order_id) LIKE LOWER(?) ESCAPE '\\'
+                OR LOWER(o.customer_name) LIKE LOWER(?) ESCAPE '\\'
+                OR LOWER(COALESCE(oi.product_sku, '')) LIKE LOWER(?) ESCAPE '\\'
             )
         """
         params = (like_term, like_term, like_term)
 
     base_sql += """
-        GROUP BY o.order_id, oi.id
-        ORDER BY o.created_at DESC, o.rowid DESC
+        ORDER BY o.created_at DESC, o.order_id DESC
     """
 
     with get_connection(db_path) as conn:
         rows = conn.execute(base_sql, params).fetchall()
-        media_rows = conn.execute(
-            """
-            SELECT order_id, local_temp_path, drive_view_link
-            FROM order_media
-            WHERE media_type = 'image'
-            ORDER BY id ASC
-            """
-        ).fetchall()
+        media_rows = []
+        if rows:
+            order_ids = [r["order_id"] for r in rows]
+            placeholders = ",".join("?" for _ in order_ids)
+            media_rows = conn.execute(
+                f"""
+                SELECT order_id, local_temp_path, drive_view_link
+                FROM order_media
+                WHERE media_type = 'image' AND order_id IN ({placeholders})
+                ORDER BY id ASC
+                """,
+                order_ids,
+            ).fetchall()
 
     images_by_order: dict[str, list[dict[str, Any]]] = {}
     for m in media_rows:
@@ -636,6 +699,7 @@ def list_all_orders(search_query: str | None = None, db_path: str | None = None)
         record["main_image_url"] = main_image_url
 
         results.append(record)
+    cache_set(resolved, cache_key, results)
     return results
 
 
@@ -676,6 +740,7 @@ def update_shipping_details(
                 ((edited_by or "").strip() or None, (edited_at or "").strip() or None, canonical_id),
             )
 
+    invalidate_db_cache(get_db_path(db_path))
     return get_order_by_id(canonical_id, db_path=db_path)
 
 
@@ -692,6 +757,7 @@ def mark_reminder_sent(
             f"UPDATE orders SET {col} = ? WHERE LOWER(order_id) = LOWER(?)",
             (sent_at, order_id),
         )
+    invalidate_db_cache(get_db_path(db_path))
 
 
 def delete_order(order_id: str, db_path: str | None = None) -> dict[str, Any] | None:
@@ -705,4 +771,5 @@ def delete_order(order_id: str, db_path: str | None = None) -> dict[str, Any] | 
             "DELETE FROM orders WHERE order_id = ?",
             (existing["order_id"],),
         )
+    invalidate_db_cache(get_db_path(db_path))
     return existing

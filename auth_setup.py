@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import contextmanager
 from functools import wraps
-from typing import Any
+from typing import Any, Iterator
 
 from flask import abort, current_app, has_app_context, redirect, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import get_db_path
+from pg_compat import INTEGRITY_ERRORS, borrow_pg_connection, return_pg_connection, use_supabase
 
 
 def _resolve_db_path(db_path: str | None = None) -> str:
@@ -34,13 +36,40 @@ def get_db_connection(db_path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def auth_connection(db_path: str | None = None) -> Iterator[Any]:
+    """Yield a Supabase Postgres or SQLite connection for auth operations."""
+    if use_supabase():
+        raw_conn, wrapper = borrow_pg_connection(schema="public")
+        try:
+            yield wrapper
+            wrapper.commit()
+        except Exception:
+            wrapper.rollback()
+            raise
+        finally:
+            return_pg_connection(raw_conn)
+        return
+
+    conn = get_db_connection(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def init_auth_tables(db_path: str | None = None) -> None:
     """Create the users table and bootstrap a default admin account if none exists."""
-    with get_db_connection(db_path) as conn:
+    pk_col = "id SERIAL PRIMARY KEY" if use_supabase() else "id INTEGER PRIMARY KEY AUTOINCREMENT"
+    with auth_connection(db_path) as conn:
         conn.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                {pk_col},
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'user',
@@ -60,7 +89,6 @@ def init_auth_tables(db_path: str | None = None) -> None:
                 "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')",
                 (admin_username, generate_password_hash(admin_password)),
             )
-        conn.commit()
 
 
 def verify_user(username: str, password: str, db_path: str | None = None) -> dict[str, Any] | None:
@@ -68,7 +96,7 @@ def verify_user(username: str, password: str, db_path: str | None = None) -> dic
     clean_username = (username or "").strip()
     if not clean_username or not password:
         return None
-    with get_db_connection(db_path) as conn:
+    with auth_connection(db_path) as conn:
         user = conn.execute(
             "SELECT id, username, password_hash, role FROM users WHERE username = ?",
             (clean_username,),
@@ -87,20 +115,19 @@ def create_standard_user(
         return False, "Username must be at least 3 characters and password at least 6 characters."
 
     try:
-        with get_db_connection(db_path) as conn:
+        with auth_connection(db_path) as conn:
             conn.execute(
                 "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'user')",
                 (clean_username, generate_password_hash(password)),
             )
-            conn.commit()
         return True, f"User '{clean_username}' created successfully."
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         return False, f"Username '{clean_username}' already exists."
 
 
 def list_users(db_path: str | None = None) -> list[dict[str, Any]]:
     """Return all user accounts ordered by ID."""
-    with get_db_connection(db_path) as conn:
+    with auth_connection(db_path) as conn:
         rows = conn.execute(
             "SELECT id, username, role, created_at FROM users ORDER BY id ASC"
         ).fetchall()
@@ -123,7 +150,7 @@ def update_user(
         return False, "New password must be at least 6 characters."
 
     try:
-        with get_db_connection(db_path) as conn:
+        with auth_connection(db_path) as conn:
             existing = conn.execute(
                 "SELECT id FROM users WHERE id = ?", (user_id,)
             ).fetchone()
@@ -140,9 +167,8 @@ def update_user(
                     "UPDATE users SET username = ? WHERE id = ?",
                     (clean_username, user_id),
                 )
-            conn.commit()
         return True, f"User '{clean_username}' updated successfully."
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         return False, f"Username '{clean_username}' already exists."
 
 
@@ -155,7 +181,7 @@ def delete_user(
     if acting_user_id is not None and user_id == acting_user_id:
         return False, "You cannot delete the currently signed-in account."
 
-    with get_db_connection(db_path) as conn:
+    with auth_connection(db_path) as conn:
         target = conn.execute(
             "SELECT id, username, role FROM users WHERE id = ?", (user_id,)
         ).fetchone()
@@ -170,7 +196,6 @@ def delete_user(
                 return False, "Cannot delete the last admin account."
 
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        conn.commit()
         return True, f"User '{target['username']}' deleted."
 
 

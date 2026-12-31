@@ -52,7 +52,7 @@ def main() -> None:
         print(f" LAN Access   : Listening on all interfaces (0.0.0.0:{port})")
     print("=" * 60)
 
-    serve(app, host="0.0.0.0", port=port, threads=8)
+    serve(app, host="0.0.0.0", port=port, threads=16)
 
 
 if __name__ == "__main__":

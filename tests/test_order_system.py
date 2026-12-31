@@ -1701,3 +1701,60 @@ def test_whatsapp_cad_24h_and_dispatch_5pm_reminders(app_client, tmp_path):
     get_cfg_resp = client.get("/api/whatsapp-reminders/config")
     assert get_cfg_resp.status_code == 200
     assert "config" in get_cfg_resp.get_json()
+
+
+def test_generated_pdfs_uploaded_to_drive_pdf_folder(app_client, monkeypatch):
+    client, _app, _db_path, _pdf_dir = app_client
+    captured_pdf_calls = []
+
+    monkeypatch.setattr("app.get_drive_status", lambda: {"configured": True, "mode": "service_account", "detail": "ok"})
+    monkeypatch.setattr(
+        "app.upload_order_media",
+        lambda order_id, entries, **_kw: [
+            {
+                "media_type": e["media_type"],
+                "local_temp_path": e["local_temp_path"],
+                "drive_file_id": "m1",
+                "drive_view_link": "https://drive.google.com/file/d/m1/view",
+                "drive_folder_link": f"https://drive.google.com/drive/folders/folder_{order_id}",
+            }
+            for e in entries
+        ],
+    )
+
+    def fake_upload_pdf_files(pdf_paths, pdf_folder_name="PDF", **_kw):
+        captured_pdf_calls.append({"paths": [os.path.basename(p) for p in pdf_paths], "folder": pdf_folder_name})
+        return [
+            {
+                "filename": os.path.basename(p),
+                "drive_file_id": f"pdf_{i}",
+                "drive_view_link": f"https://drive.google.com/file/d/pdf_{i}/view",
+                "drive_folder_link": "https://drive.google.com/drive/folders/pdf_folder_id",
+            }
+            for i, p in enumerate(pdf_paths, start=1)
+        ]
+
+    monkeypatch.setattr("app.upload_pdf_files", fake_upload_pdf_files)
+
+    resp = client.post(
+        "/api/orders",
+        data={
+            "order_id": "PDFDRV01",
+            "customer_name": "Riya Verma",
+            "product_type": "Ring",
+            "product_sku": "SKU-PDF-1",
+            "quantity": "1",
+            "metal_option": "14K Solid Gold",
+            "metal_tone": "Yellow",
+            "size_or_closure": "US 6",
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+    data = resp.get_json()
+    assert len(captured_pdf_calls) == 1
+    assert captured_pdf_calls[0]["folder"] == "PDF"
+    assert "PDFDRV01_workpdf.pdf" in captured_pdf_calls[0]["paths"]
+    assert "PDFDRV01_ourpdf.pdf" in captured_pdf_calls[0]["paths"]
+    assert len(data["pdf_drive_links"]) == 2
+    assert data["pdf_drive_links"][0]["drive_folder_link"] == "https://drive.google.com/drive/folders/pdf_folder_id"

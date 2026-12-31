@@ -36,11 +36,13 @@
     }
 
     .shipping-order-card {
-      background: var(--surface, #ffffff);
-      border: 1px solid var(--border, #e5e7eb);
-      border-radius: 12px;
+      background: var(--glass-bg, linear-gradient(135deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.38) 55%, rgba(255, 255, 255, 0.52) 100%));
+      backdrop-filter: var(--glass-blur, blur(22px) saturate(180%));
+      -webkit-backdrop-filter: var(--glass-blur, blur(22px) saturate(180%));
+      border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.78));
+      border-radius: 14px;
       padding: 14px 16px;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      box-shadow: var(--glass-shadow, 0 12px 38px rgba(24, 24, 24, 0.11), inset 0 1.5px 1px rgba(255, 255, 255, 0.92));
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
       gap: 16px;
@@ -472,9 +474,11 @@
     }
 
     .wa-reminder-panel {
-      background: #f8fafc;
-      border: 1px solid var(--border, #cbd5e1);
-      border-radius: 10px;
+      background: var(--glass-bg-subtle, rgba(255, 255, 255, 0.44));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.78));
+      border-radius: 12px;
       padding: 14px;
       margin-bottom: 14px;
     }
@@ -583,8 +587,10 @@
         </div>
 
         <div id="whatsappReminderPanel" class="wa-reminder-panel hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <strong style="font-size:14px;">Automatic WhatsApp Group Reminders (24h No CAD Image &amp; 1-Day Dispatch at 5 PM)</strong>
+          <div
+            style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <strong style="font-size:14px;">Automatic WhatsApp Group Reminders (24h No CAD Image &amp; 1-Day Dispatch at
+              5 PM)</strong>
             <span class="hint" style="font-size:12px;">Checks every minute automatically across all stores.</span>
           </div>
           <div class="wa-reminder-grid">
@@ -646,7 +652,7 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/app_shell.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/shipping.js', v='10') }}"></script>
+  <script src="{{ url_for('static', filename='js/shipping.js', v='11') }}"></script>
 </body>
 
 </html>

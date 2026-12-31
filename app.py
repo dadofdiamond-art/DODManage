@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -39,7 +40,7 @@ from database import (
     update_order,
     update_shipping_details,
 )
-from drive_uploader import get_drive_status, upload_order_media, upload_shipping_photos
+from drive_uploader import get_drive_status, upload_order_media, upload_pdf_files, upload_shipping_photos
 from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
 from whatsapp_reminders import (
     evaluate_due_reminders,
@@ -361,6 +362,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.config["UPLOAD_DIR"] = os.environ.get("DOD_UPLOAD_DIR", os.path.join(BASE_DIR, "uploads"))
     app.config["PDF_DIR"] = os.path.join(BASE_DIR, "generated_pdfs") if not os.environ.get("DOD_PDF_DIR") else os.environ.get("DOD_PDF_DIR")
     app.config["MAX_VIDEO_SIZE_MB"] = int(os.environ.get("MAX_VIDEO_SIZE_MB", DEFAULT_MAX_VIDEO_MB))
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
 
     if test_config:
         app.config.update(test_config)
@@ -491,6 +493,32 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 for e in local_entries
             ]
             return records, False, f"Google Drive upload failed ({exc}); media saved locally."
+
+    def _upload_pdfs_to_store_drive(
+        store_cfg: dict[str, Any],
+        pdf_paths: list[str],
+    ) -> list[dict[str, str]]:
+        if not get_drive_status().get("configured"):
+            return []
+        try:
+            if store_cfg["key"] == "moren":
+                return upload_pdf_files(
+                    pdf_paths,
+                    root_folder_id=os.environ.get("MOREN_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                    pdf_folder_name="PDF",
+                )
+            if store_cfg["key"] == "prideaux":
+                return upload_pdf_files(
+                    pdf_paths,
+                    root_folder_id=os.environ.get("PRIDEAUX_DRIVE_ROOT_FOLDER_ID") or None,
+                    root_folder_name=store_cfg["drive_folder_name"],
+                    pdf_folder_name="PDF",
+                )
+            return upload_pdf_files(pdf_paths, pdf_folder_name="PDF")
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("Google Drive PDF upload failed: %s", exc)
+            return []
 
     @app.context_processor
     def inject_store_context():
@@ -751,14 +779,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         logs = load_reminder_logs(log_path)
         due: list[dict[str, Any]] = []
         dispatch_hour = int(cfg.get("dispatch_hour", 17))
-        for store_name, store_db in _all_store_dbs():
-            due.extend(
-                evaluate_due_reminders(
-                    list_all_orders(db_path=store_db),
-                    store_name,
-                    dispatch_hour=dispatch_hour,
-                )
+        store_cfg, store_db, _up, _pdf = _get_active_store()
+        due.extend(
+            evaluate_due_reminders(
+                list_all_orders(db_path=store_db),
+                store_cfg["name"],
+                dispatch_hour=dispatch_hour,
             )
+        )
         return jsonify({"config": cfg, "due": due, "logs": logs})
 
     @app.route("/api/whatsapp-reminders/run", methods=["POST"])
@@ -861,12 +889,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         if cad_image_no is not None and cad_image_no != prev_cad:
             try:
                 workshop_order = get_workshop_order_by_id(existing["order_id"], db_path=db_path)
-                generate_both_order_pdfs(
+                reg_pdfs = generate_both_order_pdfs(
                     updated,
                     workshop_order,
                     output_dir=pdf_dir,
                     store_config=store_cfg,
                 )
+                _upload_pdfs_to_store_drive(store_cfg, [reg_pdfs["workpdf_path"], reg_pdfs["ourpdf_path"]])
             except Exception as exc:  # noqa: BLE001
                 app.logger.warning("PDF regeneration after CAD update failed: %s", exc)
 
@@ -1194,7 +1223,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         )
 
         if updated is not None:
-            generate_both_order_pdfs(updated, output_dir=pdf_dir, store_config=store_cfg)
+            reg_pdfs = generate_both_order_pdfs(updated, output_dir=pdf_dir, store_config=store_cfg)
+            _upload_pdfs_to_store_drive(store_cfg, [reg_pdfs["workpdf_path"], reg_pdfs["ourpdf_path"]])
 
         return jsonify(
             {
@@ -1275,6 +1305,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         bulk_path = os.path.join(pdf_dir, "selected_orders_workpdf.pdf")
         generate_bulk_workpdf(orders_list, output_path=bulk_path, store_config=store_cfg)
+        _upload_pdfs_to_store_drive(store_cfg, [bulk_path])
 
         return send_file(
             bulk_path,
@@ -1490,6 +1521,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"ok": False, "errors": ["Failed to load order for PDF generation."]}), 500
 
         pdfs = generate_both_order_pdfs(saved_order, output_dir=pdf_dir, store_config=store_cfg)
+        pdf_drive_links = _upload_pdfs_to_store_drive(store_cfg, [pdfs["workpdf_path"], pdfs["ourpdf_path"]])
 
         return jsonify(
             {
@@ -1502,6 +1534,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "ourpdf_url": f"/orders/{order_id}/ourpdf",
                 "ourpdf_filename": os.path.basename(pdfs["ourpdf_path"]),
                 "drive_uploaded": drive_uploaded,
+                "pdf_drive_links": pdf_drive_links,
                 "warnings": warnings,
             }
         ), 201
@@ -1554,7 +1587,60 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         file_path = os.path.join(upload_dir, safe_id, safe_name)
         if not os.path.isfile(file_path):
             return jsonify({"error": "File not found."}), 404
-        return send_file(file_path)
+
+        thumb_raw = request.args.get("thumb", "").strip()
+        if thumb_raw.isdigit():
+            thumb_size = max(48, min(400, int(thumb_raw)))
+            ext = os.path.splitext(safe_name)[1].lower()
+            if ext in ALLOWED_IMAGE_EXTENSIONS:
+                thumb_dir = os.path.join(upload_dir, safe_id, "_thumbs")
+                thumb_path = os.path.join(thumb_dir, f"{thumb_size}_{safe_name}.jpg")
+                try:
+                    if not os.path.isfile(thumb_path) or os.path.getmtime(thumb_path) < os.path.getmtime(file_path):
+                        from PIL import Image, ImageOps
+
+                        os.makedirs(thumb_dir, exist_ok=True)
+                        with Image.open(file_path) as im:
+                            im = ImageOps.exif_transpose(im).convert("RGB")
+                            im.thumbnail((thumb_size, thumb_size), Image.Resampling.LANCZOS)
+                            im.save(thumb_path, format="JPEG", quality=82, optimize=True)
+                    return send_file(thumb_path, mimetype="image/jpeg", max_age=86400, conditional=True)
+                except Exception:
+                    pass
+
+        return send_file(file_path, max_age=86400, conditional=True)
+
+    @app.after_request
+    def compress_response(response):
+        if (
+            response.status_code < 200
+            or response.status_code >= 300
+            or response.direct_passthrough
+            or "Content-Encoding" in response.headers
+        ):
+            return response
+        accept_encoding = request.headers.get("Accept-Encoding", "")
+        if "gzip" not in accept_encoding.lower():
+            return response
+        mimetype = (response.mimetype or "").lower()
+        if not (
+            mimetype.startswith("text/")
+            or mimetype in ("application/json", "application/javascript")
+        ):
+            return response
+        data = response.get_data()
+        if len(data) < 1024:
+            return response
+        compressed = gzip.compress(data, compresslevel=5)
+        response.set_data(compressed)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(compressed))
+        vary = response.headers.get("Vary")
+        if not vary:
+            response.headers["Vary"] = "Accept-Encoding"
+        elif "accept-encoding" not in vary.lower():
+            response.headers["Vary"] = f"{vary}, Accept-Encoding"
+        return response
 
     return app
 

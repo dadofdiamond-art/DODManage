@@ -1,10 +1,14 @@
+@import url("https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Raleway:wght@500;600;700;800&display=swap");
+
 :root {
+  --font-heading: "Raleway", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-body: "Open Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --bg-page: #f7f7f8;
   --bg-surface: #ffffff;
   --bg-subtle: #f3f4f6;
   --border-light: #e5e7eb;
   --border-medium: #d1d5db;
-  --text-primary: #111827;
+  --text-primary: #181818;
   --text-secondary: #4b5563;
   --text-muted: #6b7280;
   --maroon: #3F070C;
@@ -18,12 +22,33 @@
   --warning-bg: #fffbeb;
   --error: #991b1b;
   --error-bg: #fef2f2;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
-  --shadow-md: 0 4px 16px rgba(17, 24, 39, 0.08);
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --shadow-sm: 0 2px 10px rgba(24, 24, 24, 0.04);
+  --shadow-md: 0 10px 28px rgba(24, 24, 24, 0.08);
+  --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.38) 55%, rgba(255, 255, 255, 0.52) 100%);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.44);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-blur: blur(22px) saturate(180%);
+  --glass-shadow: 0 12px 38px rgba(24, 24, 24, 0.11), inset 0 1.5px 1px rgba(255, 255, 255, 0.92), inset 0 -1px 2px rgba(255, 255, 255, 0.35);
   --sidebar-width: 256px;
   --topbar-height: 64px;
+}
+
+body.theme-dod {
+  --bg-page: #faf7f5;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5efe9;
+  --border-light: #e7ddd6;
+  --border-medium: #d2c2b6;
+  --text-primary: #231710;
+  --text-secondary: #4e3b2f;
+  --text-muted: #786457;
+  --maroon: #5c3317;
+  --maroon-hover: #42230f;
+  --maroon-tint: #f8f2ed;
+  --maroon-border: #d9c5b4;
+  --focus-ring: rgba(92, 51, 23, 0.16);
 }
 
 body.theme-moren {
@@ -88,14 +113,56 @@ body.theme-prideaux .req {
 
 body {
   margin: 0;
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-body);
   background-color: var(--bg-page);
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(92, 51, 23, 0.24) 0px, transparent 36%),
+    radial-gradient(circle at 86% 14%, rgba(180, 130, 92, 0.34) 0px, transparent 38%),
+    radial-gradient(circle at 75% 78%, rgba(92, 51, 23, 0.18) 0px, transparent 42%),
+    radial-gradient(circle at 18% 85%, rgba(210, 175, 145, 0.38) 0px, transparent 40%);
+  background-attachment: fixed;
   color: var(--text-primary);
-  line-height: 1.5;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.theme-moren {
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(17, 17, 17, 0.18) 0px, transparent 36%),
+    radial-gradient(circle at 86% 14%, rgba(120, 120, 120, 0.26) 0px, transparent 38%),
+    radial-gradient(circle at 75% 78%, rgba(17, 17, 17, 0.14) 0px, transparent 42%),
+    radial-gradient(circle at 18% 85%, rgba(160, 160, 160, 0.25) 0px, transparent 40%);
+}
+
+body.theme-prideaux {
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(30, 41, 59, 0.22) 0px, transparent 36%),
+    radial-gradient(circle at 86% 14%, rgba(100, 116, 139, 0.30) 0px, transparent 38%),
+    radial-gradient(circle at 75% 78%, rgba(30, 41, 59, 0.16) 0px, transparent 42%),
+    radial-gradient(circle at 18% 85%, rgba(148, 163, 184, 0.32) 0px, transparent 40%);
+}
+
+h1,
+h2,
+h3,
+h4,
+.brand-title,
+.sidebar-brand-name,
+.card-title,
+.page-header h1 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.015em;
+}
+
+.btn,
+button {
+  font-family: var(--font-heading);
 }
 
 .topbar {
-  background: var(--bg-surface);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 2px solid var(--maroon);
   position: sticky;
   top: 0;
@@ -183,9 +250,11 @@ body {
   left: 0;
   bottom: 0;
   width: var(--sidebar-width);
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border-light);
-  box-shadow: var(--shadow-sm);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
   z-index: 25;
   display: flex;
   flex-direction: column;
@@ -518,10 +587,12 @@ body.sidebar-collapsed .app-main {
 }
 
 .card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--glass-shadow);
   padding: 22px 24px;
   margin-bottom: 20px;
 }
@@ -742,8 +813,10 @@ body.theme-moren .field-error-msg {
 }
 
 .stone-row {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
+  background: var(--glass-bg-subtle);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--glass-border);
   border-left: 3px solid var(--maroon);
   border-radius: var(--radius-sm);
   padding: 14px;
@@ -975,13 +1048,16 @@ table.data-table tr:hover td {
 }
 
 .modal-panel {
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
   max-width: 780px;
   width: 100%;
   max-height: 88vh;
   overflow-y: auto;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18), inset 0 1.5px 1px rgba(255, 255, 255, 0.9);
   border-top: 4px solid var(--maroon);
   padding: 22px 24px;
 }

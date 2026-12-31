@@ -207,7 +207,7 @@
         <td>₹${fmt(row.withMargin, 0)}</td>
         <td>₹${fmt(row.etsyCharges, 0)}</td>
         <td>₹${fmt(row.finalTotal, 0)}</td>
-        <td class="price-highlight copy-price-cell" data-copy-price="${quickUsdStr}" title="Click to copy ${quickUsdStr}">${quickUsdStr}</td>
+        <td class="price-highlight copy-price-cell" tabindex="0" data-copy-price="${quickUsdStr}" title="Click or press Ctrl+C to copy ${quickUsdStr}">${quickUsdStr}</td>
       </tr>
     `;
   }
@@ -406,7 +406,7 @@
             <td>${fmt(r.sideCarat, 2)}</td>
             <td>${fmt(r.diamondAmt, 0)}</td>
             <td>${fmt(r.shipping, 0)}</td>
-            <td class="copy-price-cell" data-copy-price="${usdStr}" title="Click to copy ${usdStr}"><strong>${usdStr}</strong></td>
+            <td class="copy-price-cell" tabindex="0" data-copy-price="${usdStr}" title="Click or press Ctrl+C to copy ${usdStr}"><strong>${usdStr}</strong></td>
           </tr>
         `);
       });
@@ -530,10 +530,61 @@
     }
   }
 
+  function selectPriceCell(cell, shouldFocus = true) {
+    if (!cell) return;
+    document.querySelectorAll(".copy-price-cell.price-cell-selected").forEach((el) => {
+      el.classList.remove("price-cell-selected");
+    });
+    document.querySelectorAll("tr.price-row-selected").forEach((tr) => {
+      tr.classList.remove("price-row-selected");
+    });
+    cell.classList.add("price-cell-selected");
+    const row = cell.closest("tr");
+    if (row) row.classList.add("price-row-selected");
+    if (shouldFocus && typeof cell.focus === "function") {
+      cell.focus({ preventScroll: true });
+    }
+    if (typeof cell.scrollIntoView === "function") {
+      cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
   document.addEventListener("click", (e) => {
     const cell = e.target.closest(".copy-price-cell");
     if (cell) {
+      selectPriceCell(cell, true);
       copyPriceText(cell);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const activeTag = document.activeElement ? document.activeElement.tagName : "";
+    if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "TEXTAREA") {
+      return;
+    }
+
+    const activeCell =
+      (document.activeElement && document.activeElement.closest(".copy-price-cell")) ||
+      document.querySelector(".copy-price-cell.price-cell-selected");
+    if (!activeCell) return;
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "c") {
+      const selectedText = window.getSelection ? window.getSelection().toString() : "";
+      if (!selectedText) {
+        e.preventDefault();
+        copyPriceText(activeCell);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const cells = Array.from(document.querySelectorAll(".copy-price-cell"));
+      const idx = cells.indexOf(activeCell);
+      if (idx === -1) return;
+      e.preventDefault();
+      const delta = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+      const nextIdx = Math.max(0, Math.min(cells.length - 1, idx + delta));
+      selectPriceCell(cells[nextIdx], true);
     }
   });
 

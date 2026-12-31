@@ -332,6 +332,94 @@ def upload_shipping_photos(
     }
 
 
+def upload_pdf_files(
+    pdf_paths: list[str],
+    root_folder_id: str | None = None,
+    root_folder_name: str | None = None,
+    pdf_folder_name: str = "PDF",
+    service: Any | None = None,
+) -> list[dict[str, str]]:
+    """Upload generated PDF files into a Google Drive folder named 'PDF'."""
+    valid_paths = [p for p in pdf_paths if p and os.path.isfile(p)]
+    if not valid_paths:
+        return []
+
+    drive_service = service or get_drive_service()
+    if root_folder_id:
+        effective_root_id = root_folder_id
+    elif root_folder_name:
+        effective_root_id = None
+    else:
+        effective_root_id = os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
+    effective_root_name = root_folder_name or os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_NAME", "DOD_Order_Media")
+
+    if not effective_root_id:
+        effective_root_id = get_or_create_folder(drive_service, effective_root_name)
+
+    pdf_folder_id = get_or_create_folder(drive_service, pdf_folder_name, parent_id=effective_root_id)
+    drive_service.permissions().create(
+        fileId=pdf_folder_id,
+        body={"type": "anyone", "role": "reader"},
+        supportsAllDrives=True,
+    ).execute()
+
+    uploaded: list[dict[str, str]] = []
+    for path in valid_paths:
+        filename = os.path.basename(path)
+        escaped = _escape_drive_query(filename)
+        existing_resp = (
+            drive_service.files()
+            .list(
+                q=f"name = '{escaped}' and '{_escape_drive_query(pdf_folder_id)}' in parents and trashed = false",
+                spaces="drive",
+                fields="files(id, webViewLink)",
+                supportsAllDrives=True,
+                includeItemsFromAllDrives=True,
+            )
+            .execute()
+        )
+        existing_files = existing_resp.get("files", [])
+        if existing_files:
+            file_id = existing_files[0]["id"]
+            media = MediaFileUpload(path, mimetype="application/pdf", resumable=True)
+            updated = (
+                drive_service.files()
+                .update(
+                    fileId=file_id,
+                    media_body=media,
+                    fields="id, webViewLink",
+                    supportsAllDrives=True,
+                )
+                .execute()
+            )
+            view_link = updated.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
+            uploaded.append(
+                {
+                    "filename": filename,
+                    "drive_file_id": file_id,
+                    "drive_view_link": view_link,
+                    "drive_folder_link": f"https://drive.google.com/drive/folders/{pdf_folder_id}",
+                }
+            )
+        else:
+            info = upload_file_to_folder(
+                drive_service,
+                local_path=path,
+                folder_id=pdf_folder_id,
+                filename=filename,
+                make_public=True,
+            )
+            uploaded.append(
+                {
+                    "filename": filename,
+                    "drive_file_id": info["drive_file_id"],
+                    "drive_view_link": info["drive_view_link"],
+                    "drive_folder_link": f"https://drive.google.com/drive/folders/{pdf_folder_id}",
+                }
+            )
+    return uploaded
+
+
 def upload_backup_file(
     local_db_path: str,
     backup_filename: str | None = None,

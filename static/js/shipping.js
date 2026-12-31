@@ -273,8 +273,11 @@
           rightTopExtraHtml = `<span class="days-left-badge ${daysInfo.cls}">${escapeHtml(daysInfo.text)}</span>`;
         }
 
-        const thumbHtml = o.main_image_url
-          ? `<img class="shipping-thumb" src="${escapeHtml(o.main_image_url)}" alt="${escapeHtml(o.order_id)}" />`
+        const thumbSrc = o.main_image_url && o.main_image_url.startsWith("/uploads/")
+          ? `${o.main_image_url}?thumb=150`
+          : o.main_image_url;
+        const thumbHtml = thumbSrc
+          ? `<img class="shipping-thumb" src="${escapeHtml(thumbSrc)}" alt="${escapeHtml(o.order_id)}" loading="lazy" decoding="async" />`
           : `<div class="shipping-thumb-empty">No Photo</div>`;
 
         const driveLink = o.shipping_drive_folder_link || "";

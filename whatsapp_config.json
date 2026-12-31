@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "provider": "greenapi",
+  "api_url": "https://7107.api.greenapi.com/waInstance710722869040/sendMessage/904317b9fe1442089227e2e4abd2a22f9ca3cee9d03e4a88b8",
+  "api_token": "",
+  "group_id": "120363414940510513@g.us",
+  "dispatch_hour": 17
+}

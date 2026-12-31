@@ -8,3 +8,5 @@ python-dotenv==1.2.4
 playwright==1.65.2
 pytest==9.2.0
 waitress==3.0.2
+redis==8.2.1
+psycopg2-binary==2.9.13

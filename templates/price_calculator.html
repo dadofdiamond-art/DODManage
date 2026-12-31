@@ -203,6 +203,28 @@
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
+    }
+
+    .copy-price-cell {
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .copy-price-cell:hover,
+    .copy-price-cell:focus-visible {
+      background: var(--maroon-tint) !important;
+    }
+
+    tr.price-row-selected td {
+      background: var(--maroon-tint) !important;
+    }
+
+    .copy-price-cell.price-cell-selected {
+      background: var(--maroon) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+    }
       text-decoration: underline;
     }
   </style>

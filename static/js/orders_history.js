@@ -120,7 +120,7 @@
         <td>
           ${
             o.main_image_url
-              ? `<img class="history-main-thumb" src="${escapeHtml(o.main_image_url)}" data-preview-url="${escapeHtml(o.main_image_url)}" data-order-id="${escapeHtml(o.order_id)}" alt="${escapeHtml(o.order_id)}" title="Click to preview main photo" />`
+              ? `<img class="history-main-thumb" src="${escapeHtml(o.main_image_url.startsWith("/uploads/") ? `${o.main_image_url}?thumb=120` : o.main_image_url)}" data-preview-url="${escapeHtml(o.main_image_url)}" data-order-id="${escapeHtml(o.order_id)}" alt="${escapeHtml(o.order_id)}" title="Click to preview main photo" loading="lazy" decoding="async" />`
               : `<div class="history-main-thumb-empty">No Photo</div>`
           }
         </td>
