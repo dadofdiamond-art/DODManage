@@ -11,8 +11,8 @@
       "destination": "/api/index?__vercel_path=/"
     },
     {
-      "source": "/:path+",
-      "destination": "/api/index?__vercel_path=/:path+"
+      "source": "/:path(.*)",
+      "destination": "/api/index?__vercel_path=/:path"
     }
   ],
   "crons": [
