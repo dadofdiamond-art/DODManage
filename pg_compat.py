@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover
 _POOL_LOCK = threading.Lock()
 _PG_POOL: Any = None
 _PG_POOL_DSN: str | None = None
+_PG_DISABLED_UNTIL: float = 0.0
 
 
 def get_supabase_db_url() -> str:
@@ -48,23 +49,31 @@ def schema_for_db_path(db_path: str | None) -> str:
 
 
 def _get_pg_pool():
-    global _PG_POOL, _PG_POOL_DSN
+    global _PG_POOL, _PG_POOL_DSN, _PG_DISABLED_UNTIL
+    import time
+
     dsn = get_supabase_db_url()
     if not dsn:
         raise RuntimeError("SUPABASE_DB_URL is not configured.")
+    if time.monotonic() < _PG_DISABLED_UNTIL:
+        raise RuntimeError("Supabase Postgres temporarily unavailable (cooldown).")
     if _PG_POOL is not None and _PG_POOL_DSN == dsn:
         return _PG_POOL
     with _POOL_LOCK:
         if _PG_POOL is not None and _PG_POOL_DSN == dsn:
             return _PG_POOL
-        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(
-            minconn=1,
-            maxconn=12,
-            dsn=dsn,
-            connect_timeout=5,
-        )
-        _PG_POOL_DSN = dsn
-        return _PG_POOL
+        try:
+            _PG_POOL = psycopg2.pool.ThreadedConnectionPool(
+                minconn=1,
+                maxconn=12,
+                dsn=dsn,
+                connect_timeout=3,
+            )
+            _PG_POOL_DSN = dsn
+            return _PG_POOL
+        except Exception:
+            _PG_DISABLED_UNTIL = time.monotonic() + 30.0
+            raise
 
 
 class HybridRow(dict):
