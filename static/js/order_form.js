@@ -424,7 +424,7 @@
       if (prevSize && entries.some((e) => e.size === prevSize)) {
         sizeSelect.value = prevSize;
         sizeInput.classList.add("hidden");
-      } else if (prevSize) {
+      } else if (prevSize && sizeManuallySelected) {
         sizeSelect.value = "__custom__";
         sizeInput.classList.remove("hidden");
       } else {
@@ -435,7 +435,15 @@
 
     function autoCalculateSizeFromChart() {
       if (isSideStone() || isLabGrownDiamond()) return;
-      if (sizeSelect.value === "__custom__") return;
+      if (sizeManuallySelected && sizeSelect.value === "__custom__") return;
+      if (!caratInput.value.trim()) {
+        if (!sizeManuallySelected) {
+          sizeSelect.value = "";
+          sizeInput.value = "";
+          sizeInput.classList.add("hidden");
+        }
+        return;
+      }
       if (!window.lookupStoneSizeByCarat) return;
       const match = window.lookupStoneSizeByCarat(
         shapeSelect.value,
@@ -531,6 +539,9 @@
         customShapeInput.value = "";
       } else {
         customShapeInput.focus();
+      }
+      if (!sizeManuallySelected) {
+        sizeInput.value = "";
       }
       populateChartDropdowns();
       autoCalculateSizeFromChart();
