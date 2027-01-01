@@ -135,21 +135,16 @@
     const ptype = productTypeSelect.value;
     const options = SIZE_CLOSURE_MAP[ptype] || ["Custom"];
     sizeClosureSelect.innerHTML = "";
-    if (config.requireFields === false) {
-      const optBlank = document.createElement("option");
-      optBlank.value = "";
-      optBlank.textContent = "-- Optional --";
-      sizeClosureSelect.appendChild(optBlank);
-    }
+    const optBlank = document.createElement("option");
+    optBlank.value = "";
+    optBlank.textContent = "-- Select Size / Closure --";
+    sizeClosureSelect.appendChild(optBlank);
     options.forEach((opt) => {
       const el = document.createElement("option");
       el.value = opt;
       el.textContent = opt;
       sizeClosureSelect.appendChild(el);
     });
-    if (config.requireFields !== false && (ptype === "Ring" || ptype === "Engagement Ring" || ptype === "Wedding Band")) {
-      sizeClosureSelect.value = "US 6.5";
-    }
     syncSizeClosureValue();
   }
 
@@ -265,12 +260,14 @@
     const row = document.createElement("div");
     row.className = "stone-row";
 
-    const stoneTypeOptions = config.stoneTypes
-      .map(
-        (st) =>
-          `<option value="${st}" ${initial.stone_type === st ? "selected" : ""}>${st}</option>`
-      )
-      .join("");
+    const stoneTypeOptions =
+      `<option value="">-- Select Stone Type --</option>` +
+      config.stoneTypes
+        .map(
+          (st) =>
+            `<option value="${st}" ${initial.stone_type === st ? "selected" : ""}>${st}</option>`
+        )
+        .join("");
 
     const shapesList = config.stoneShapes || [
       "Marquise",
@@ -284,14 +281,16 @@
       "Cushion",
       "Custom shape"
     ];
-    const initialShape = initial.shape || shapesList[0];
-    const isCustomInitial = initial.shape && !shapesList.includes(initial.shape);
-    const shapeOptions = shapesList
-      .map((sh) => {
-        const isSelected = isCustomInitial ? sh === "Custom shape" : initialShape === sh;
-        return `<option value="${sh}" ${isSelected ? "selected" : ""}>${sh}</option>`;
-      })
-      .join("");
+    const initialShape = initial.shape || "";
+    const isCustomInitial = Boolean(initial.shape) && !shapesList.includes(initial.shape);
+    const shapeOptions =
+      `<option value="">-- Select Shape --</option>` +
+      shapesList
+        .map((sh) => {
+          const isSelected = isCustomInitial ? sh === "Custom shape" : initialShape === sh;
+          return `<option value="${sh}" ${isSelected ? "selected" : ""}>${sh}</option>`;
+        })
+        .join("");
 
     const stoneCategory = initial.stone_category === "Side Stone" ? "Side Stone" : "Center Stone";
     const parseCaratNum = (val) => {
@@ -334,8 +333,7 @@
         </div>
         <div class="field">
           <label>Carat Weight</label>
-          <select class="stone-carat-select"></select>
-          <input type="text" class="stone-carat hidden" placeholder="Custom carat (e.g. 2.10 ct)" value="${initial.carat_weight || ""}" />
+          <input type="text" inputmode="decimal" class="stone-carat" placeholder="e.g. 1.50" value="${initial.carat_weight || ""}" />
         </div>
         <div class="field">
           <label>Color</label>
@@ -362,7 +360,6 @@
 
     const categorySelect = row.querySelector(".stone-category");
     const stoneTypeSelect = row.querySelector(".stone-type");
-    const caratSelect = row.querySelector(".stone-carat-select");
     const caratInput = row.querySelector(".stone-carat");
     const sizeSelect = row.querySelector(".stone-size-select");
     const sizeInput = row.querySelector(".stone-size");
@@ -393,34 +390,18 @@
 
     function populateChartDropdowns() {
       if (isSideStone()) {
-        caratSelect.classList.add("hidden");
         sizeSelect.classList.add("hidden");
-        caratInput.classList.remove("hidden");
         sizeInput.classList.remove("hidden");
         return;
       }
 
-      caratSelect.classList.remove("hidden");
       sizeSelect.classList.remove("hidden");
 
       const chart = window.DOD_STONE_CHART || {};
       const shape = shapeSelect.value;
       const entries = chart[shape] || [];
 
-      const prevCarat = caratInput.value.trim();
       const prevSize = sizeInput.value.trim();
-
-      caratSelect.innerHTML = `<option value="">-- Select Chart Carat --</option>`;
-      entries.forEach((e) => {
-        const opt = document.createElement("option");
-        opt.value = e.carat;
-        opt.textContent = `${e.carat} ct`;
-        caratSelect.appendChild(opt);
-      });
-      const customCaratOpt = document.createElement("option");
-      customCaratOpt.value = "__custom__";
-      customCaratOpt.textContent = "Custom Carat Weight";
-      caratSelect.appendChild(customCaratOpt);
 
       sizeSelect.innerHTML = `<option value="">-- Auto / Select Size --</option>`;
       entries.forEach((e) => {
@@ -435,22 +416,9 @@
       sizeSelect.appendChild(customSizeOpt);
 
       if (!entries.length) {
-        caratSelect.value = "__custom__";
         sizeSelect.value = "__custom__";
-        caratInput.classList.remove("hidden");
         sizeInput.classList.remove("hidden");
         return;
-      }
-
-      if (prevCarat && entries.some((e) => e.carat === prevCarat)) {
-        caratSelect.value = prevCarat;
-        caratInput.classList.add("hidden");
-      } else if (prevCarat) {
-        caratSelect.value = "__custom__";
-        caratInput.classList.remove("hidden");
-      } else {
-        caratSelect.value = "";
-        caratInput.classList.add("hidden");
       }
 
       if (prevSize && entries.some((e) => e.size === prevSize)) {
@@ -499,18 +467,6 @@
       autoCalculateSizeFromChart();
     });
 
-    caratSelect.addEventListener("change", () => {
-      if (caratSelect.value === "__custom__") {
-        caratInput.classList.remove("hidden");
-        caratInput.focus();
-      } else {
-        caratInput.classList.add("hidden");
-        caratInput.value = caratSelect.value;
-        updateIgiVisibility();
-        autoCalculateSizeFromChart();
-      }
-    });
-
     sizeSelect.addEventListener("change", () => {
       sizeManuallySelected = Boolean(sizeSelect.value);
       if (sizeSelect.value === "__custom__") {
@@ -526,7 +482,40 @@
       sizeManuallySelected = Boolean(sizeInput.value.trim());
     });
 
+    caratInput.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const allowedNav = [
+        "Backspace",
+        "Delete",
+        "Tab",
+        "Escape",
+        "Enter",
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End"
+      ];
+      if (allowedNav.includes(e.key)) return;
+      if (e.key === ".") {
+        if (caratInput.value.includes(".")) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (!/^\d$/.test(e.key)) {
+        e.preventDefault();
+      }
+    });
+
     caratInput.addEventListener("input", () => {
+      let cleaned = caratInput.value.replace(/[^0-9.]/g, "");
+      const dotIdx = cleaned.indexOf(".");
+      if (dotIdx !== -1) {
+        cleaned = cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, "");
+      }
+      if (caratInput.value !== cleaned) {
+        caratInput.value = cleaned;
+      }
       updateIgiVisibility();
       autoCalculateSizeFromChart();
     });
@@ -964,25 +953,64 @@
       if (msg) errors.push(msg);
     });
 
+    const metalToneSelect = document.getElementById("metal_tone");
+    clearFieldError(productTypeSelect);
+    clearFieldError(metalOptionSelect);
+    clearFieldError(metalToneSelect);
+    clearFieldError(sizeClosureSelect);
+
     if (REQUIRE_FIELDS) {
-      if (!productTypeSelect.value.trim()) errors.push("Product Type is required.");
-      if (!document.getElementById("metal_tone").value.trim()) errors.push("Metal Tone is required.");
-      if (!hiddenSizeInput.value.trim()) errors.push("Size / Closure is required.");
+      if (!productTypeSelect.value.trim()) {
+        const m = "Please select a Product Type.";
+        setFieldError(productTypeSelect, m);
+        errors.push(m);
+      }
+      if (!metalOptionSelect.value.trim()) {
+        const m = "Please select a Metal Option.";
+        setFieldError(metalOptionSelect, m);
+        errors.push(m);
+      }
+      if (!metalToneSelect.value.trim()) {
+        const m = "Please select a Metal Tone.";
+        setFieldError(metalToneSelect, m);
+        errors.push(m);
+      }
+      if (!hiddenSizeInput.value.trim()) {
+        const m = "Please select a Size / Closure.";
+        setFieldError(sizeClosureSelect, m);
+        errors.push(m);
+      }
     }
 
     const stoneRows = stonesContainer.querySelectorAll(".stone-row");
     stoneRows.forEach((row, idx) => {
       const n = idx + 1;
+      const typeSel = row.querySelector(".stone-type");
       const shapeSel = row.querySelector(".stone-shape");
       const customShape = row.querySelector(".stone-shape-custom");
       const qtyInput = row.querySelector(".stone-qty");
       const caratInput = row.querySelector(".stone-carat");
       const igiInput = row.querySelector(".stone-igi");
 
+      clearFieldError(typeSel);
+      clearFieldError(shapeSel);
       clearFieldError(customShape);
       clearFieldError(qtyInput);
       clearFieldError(caratInput);
       clearFieldError(igiInput);
+
+      if (REQUIRE_FIELDS) {
+        if (!typeSel.value.trim()) {
+          const m = `Stone #${n}: Please select a Stone Type.`;
+          setFieldError(typeSel, m);
+          errors.push(m);
+        }
+        if (!shapeSel.value.trim()) {
+          const m = `Stone #${n}: Please select a Shape.`;
+          setFieldError(shapeSel, m);
+          errors.push(m);
+        }
+      }
 
       if (shapeSel.value === "Custom shape" && !customShape.value.trim()) {
         const m = `Stone #${n}: Please specify custom shape.`;
@@ -997,9 +1025,8 @@
       }
       const caratVal = caratInput.value.trim();
       if (caratVal) {
-        const cm = caratVal.match(/\d+(?:\.\d+)?/);
-        if (!cm || parseFloat(cm[0]) <= 0) {
-          const m = `Stone #${n}: Carat Weight must include a positive number.`;
+        if (!/^\d+(?:\.\d+)?$/.test(caratVal) || parseFloat(caratVal) <= 0) {
+          const m = `Stone #${n}: Carat Weight must be a valid positive number (e.g. 1.50).`;
           setFieldError(caratInput, m);
           errors.push(m);
         }

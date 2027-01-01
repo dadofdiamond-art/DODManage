@@ -86,9 +86,7 @@
             <div class="field">
               <label for="product_type">Product Type <span class="req">*</span></label>
               <select id="product_type" name="product_type" {{ 'required' if active_store.require_fields else '' }}>
-                {% if not active_store.require_fields %}
-                <option value="">-- Optional --</option>
-                {% endif %}
+                <option value="">-- Select Product Type --</option>
                 {% for ptype in product_types %}
                 <option value="{{ ptype }}">{{ ptype }}</option>
                 {% endfor %}
@@ -108,9 +106,7 @@
             <div class="field">
               <label for="metal_option_select">Metal Option <span class="req">*</span></label>
               <select id="metal_option_select" {{ 'required' if active_store.require_fields else '' }}>
-                {% if not active_store.require_fields %}
-                <option value="">-- Optional --</option>
-                {% endif %}
+                <option value="">-- Select Metal Option --</option>
                 {% for metal in metal_options %}
                 <option value="{{ metal }}">{{ metal }}</option>
                 {% endfor %}
@@ -123,9 +119,7 @@
             <div class="field">
               <label for="metal_tone">Metal Tone <span class="req">*</span></label>
               <select id="metal_tone" name="metal_tone" {{ 'required' if active_store.require_fields else '' }}>
-                {% if not active_store.require_fields %}
-                <option value="">-- Optional --</option>
-                {% endif %}
+                <option value="">-- Select Metal Tone --</option>
                 {% for tone in metal_tones %}
                 <option value="{{ tone }}">{{ tone }}</option>
                 {% endfor %}
