@@ -475,38 +475,8 @@
     xhr.send(formData);
   }
 
-  function renderShippingSkeletons(count = 4) {
-    if (!shippingList) return;
-    let html = "";
-    for (let i = 0; i < count; i += 1) {
-      html += `
-        <div class="shipping-card shipping-skeleton-card" aria-hidden="true">
-          <div class="shipping-skeleton-top">
-            <div class="shipping-skeleton-left">
-              <div class="skeleton-block skeleton-thumb-md"></div>
-              <div class="shipping-skeleton-meta">
-                <div class="skeleton-block skeleton-line lg" style="width: 55%;"></div>
-                <div class="skeleton-block skeleton-line" style="width: 75%;"></div>
-                <div class="skeleton-block skeleton-line sm" style="width: 48%;"></div>
-              </div>
-            </div>
-            <div class="skeleton-block skeleton-pill" style="width: 96px;"></div>
-          </div>
-          <div class="shipping-skeleton-actions">
-            <div class="skeleton-block skeleton-pill" style="width: 72px;"></div>
-            <div class="skeleton-block skeleton-pill" style="width: 94px;"></div>
-            <div class="skeleton-block skeleton-pill" style="width: 112px;"></div>
-            <div class="skeleton-block skeleton-pill" style="width: 82px;"></div>
-            <div class="skeleton-block skeleton-pill" style="width: 88px;"></div>
-          </div>
-        </div>`;
-    }
-    shippingList.innerHTML = html;
-  }
-
   async function loadOrders() {
     hideAlert();
-    renderShippingSkeletons(4);
     try {
       const resp = await fetch("/api/orders");
       const data = await resp.json();
