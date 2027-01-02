@@ -1083,23 +1083,155 @@
 
     const orderId = orderIdInput.value.trim();
 
+    async function compressImageForVercel(file) {
+      if (!file || !file.type || !file.type.startsWith("image/") || file.size <= 1.2 * 1024 * 1024) {
+        return file;
+      }
+      return new Promise((resolve) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const maxDim = 1800;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob || blob.size >= file.size) {
+                resolve(file);
+                return;
+              }
+              const baseName = file.name.replace(/\.[^.]+$/, "");
+              resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+            },
+            "image/jpeg",
+            0.84
+          );
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(file);
+        };
+        img.src = url;
+      });
+    }
+
+    async function tryDirectDriveUpload(file, prefixedName, mediaType, targetOrderId) {
+      const sessResp = await fetch("/api/drive-upload-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          order_id: targetOrderId,
+          filename: prefixedName,
+          mime_type: file.type || "application/octet-stream"
+        })
+      });
+      if (!sessResp.ok) {
+        throw new Error("Drive session unavailable");
+      }
+      const sess = await sessResp.json();
+      if (!sess.ok || !sess.upload_url) {
+        throw new Error(sess.error || "Drive session invalid");
+      }
+      const putResp = await fetch(sess.upload_url, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file
+      });
+      if (!putResp.ok) {
+        throw new Error(`Drive direct upload failed (${putResp.status})`);
+      }
+      const uploadedJson = await putResp.json();
+      return {
+        media_type: mediaType,
+        filename: prefixedName,
+        drive_file_id: uploadedJson.id,
+        drive_view_link: `https://drive.google.com/file/d/${uploadedJson.id}/view`,
+        drive_folder_id: sess.folder_id,
+        drive_folder_link: sess.folder_link
+      };
+    }
+
     const formData = new FormData(form);
     formData.set("stone_details_json", JSON.stringify(collectStones()));
-    if (selectedMainImage) {
-      formData.append("main_image", selectedMainImage);
-    }
-    selectedExtraImages.forEach((file) => formData.append("extra_images", file));
-    selectedVideos.forEach((file) => formData.append("videos", file));
 
     submitBtn.disabled = true;
     submitBtn.textContent = "Saving & Generating PDF...";
 
     try {
+      const effectiveOrderId = orderId || `PX${Date.now() % 10000000000}`;
+      if (!orderId) {
+        formData.set("order_id", effectiveOrderId);
+      }
+
+      const preuploadedMedia = [];
+      const fallbackMain = [];
+      const fallbackExtra = [];
+      const fallbackVideos = [];
+
+      const queue = [];
+      if (selectedMainImage) {
+        queue.push({ file: selectedMainImage, prefix: "main_01_", type: "image", bucket: fallbackMain });
+      }
+      selectedExtraImages.forEach((file, idx) => {
+        const p = `extra_${String(idx + 1).padStart(2, "0")}_`;
+        queue.push({ file, prefix: p, type: "image", bucket: fallbackExtra });
+      });
+      selectedVideos.forEach((file, idx) => {
+        const p = `vid_${String(idx + 1).padStart(2, "0")}_`;
+        queue.push({ file, prefix: p, type: "video", bucket: fallbackVideos });
+      });
+
+      let directEnabled = true;
+      for (const item of queue) {
+        const prefixedName = `${item.prefix}${item.file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        if (directEnabled) {
+          try {
+            submitBtn.textContent = `Uploading ${item.file.name} to Drive...`;
+            const uploaded = await tryDirectDriveUpload(item.file, prefixedName, item.type, effectiveOrderId);
+            preuploadedMedia.push(uploaded);
+            continue;
+          } catch (_err) {
+            directEnabled = false;
+          }
+        }
+        const prepared = item.type === "image" ? await compressImageForVercel(item.file) : item.file;
+        item.bucket.push(prepared);
+      }
+
+      if (preuploadedMedia.length) {
+        formData.set("preuploaded_media_json", JSON.stringify(preuploadedMedia));
+      }
+      fallbackMain.forEach((f) => formData.append("main_image", f));
+      fallbackExtra.forEach((f) => formData.append("extra_images", f));
+      fallbackVideos.forEach((f) => formData.append("videos", f));
+
+      submitBtn.textContent = "Saving & Generating PDF...";
       const resp = await fetch("/api/orders", {
         method: "POST",
         body: formData
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch (_parseErr) {
+        if (resp.status === 413 || rawText.includes("Request Entity Too Large")) {
+          showAlert("error", "Uploaded files exceed Vercel's 4.5 MB limit. Please reduce file size or retry with Google Drive connected.");
+        } else {
+          showAlert("error", `Server error (${resp.status}): ${rawText.slice(0, 180)}`);
+        }
+        return;
+      }
 
       if (!resp.ok || !data.ok) {
         const msg = (data.errors || ["Failed to save order."]).join("<br />");

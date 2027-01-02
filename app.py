@@ -40,7 +40,14 @@ from database import (
     update_order,
     update_shipping_details,
 )
-from drive_uploader import download_drive_file, get_drive_status, upload_order_media, upload_pdf_files, upload_shipping_photos
+from drive_uploader import (
+    create_resumable_upload_session,
+    download_drive_file,
+    get_drive_status,
+    upload_order_media,
+    upload_pdf_files,
+    upload_shipping_photos,
+)
 from pdf_generator import generate_both_order_pdfs, generate_bulk_workpdf, generate_order_pdf, get_pdf_filename
 from whatsapp_reminders import (
     evaluate_due_reminders,
@@ -1030,6 +1037,40 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def api_drive_status():
         return jsonify(get_drive_status())
 
+    @app.route("/api/drive-upload-session", methods=["POST"])
+    @login_required
+    def api_drive_upload_session():
+        if not get_drive_status().get("configured"):
+            return jsonify({"ok": False, "error": "Google Drive is not configured."}), 400
+        store_cfg, db_path, _upload_dir, _pdf_dir = _get_active_store()
+        payload = request.get_json(silent=True) or {}
+        order_id = str(payload.get("order_id") or "").strip()
+        filename = secure_filename(str(payload.get("filename") or "").strip()) or "upload.bin"
+        mime_type = str(payload.get("mime_type") or "application/octet-stream").strip()
+        if not order_id:
+            return jsonify({"ok": False, "error": "Order ID is required."}), 400
+        origin = request.headers.get("Origin") or None
+        root_id = None
+        if store_cfg["key"] == "moren":
+            root_id = os.environ.get("MOREN_DRIVE_ROOT_FOLDER_ID") or None
+        elif store_cfg["key"] == "prideaux":
+            root_id = os.environ.get("PRIDEAUX_DRIVE_ROOT_FOLDER_ID") or None
+        else:
+            root_id = os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
+        try:
+            session_info = create_resumable_upload_session(
+                order_id=order_id,
+                filename=filename,
+                mime_type=mime_type,
+                origin=origin,
+                root_folder_id=root_id,
+                root_folder_name=store_cfg["drive_folder_name"],
+            )
+            return jsonify({"ok": True, **session_info})
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("Failed to create Drive upload session: %s", exc)
+            return jsonify({"ok": False, "error": str(exc)}), 500
+
     @app.route("/api/check-order-id/<order_id>", methods=["GET"])
     @login_required
     def api_check_order_id(order_id: str):
@@ -1523,6 +1564,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         media_records: list[dict[str, Any]] = []
         drive_folder_link: str | None = None
 
+        preuploaded_raw = form.get("preuploaded_media_json") or "[]"
+        try:
+            preuploaded_media = json.loads(preuploaded_raw)
+            if not isinstance(preuploaded_media, list):
+                preuploaded_media = []
+        except (json.JSONDecodeError, ValueError):
+            preuploaded_media = []
+
         if local_entries:
             media_records, drive_uploaded, drive_warn = _upload_to_store_drive(
                 store_cfg, order_id, local_entries
@@ -1531,6 +1580,24 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 warnings.append(drive_warn)
             if media_records:
                 drive_folder_link = media_records[0].get("drive_folder_link")
+
+        for pm in preuploaded_media:
+            if not isinstance(pm, dict) or not pm.get("drive_file_id"):
+                continue
+            fid = str(pm["drive_file_id"]).strip()
+            media_records.append(
+                {
+                    "media_type": "video" if pm.get("media_type") == "video" else "image",
+                    "local_temp_path": secure_filename(str(pm.get("filename") or "")) or None,
+                    "drive_file_id": fid,
+                    "drive_view_link": str(pm.get("drive_view_link") or f"https://drive.google.com/file/d/{fid}/view"),
+                    "drive_folder_id": pm.get("drive_folder_id"),
+                    "drive_folder_link": pm.get("drive_folder_link"),
+                }
+            )
+            if not drive_folder_link and pm.get("drive_folder_link"):
+                drive_folder_link = str(pm["drive_folder_link"])
+            drive_uploaded = True
 
         save_order(
             order_data={

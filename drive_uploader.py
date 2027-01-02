@@ -193,6 +193,73 @@ MIME_OVERRIDES = {
 }
 
 
+def create_resumable_upload_session(
+    order_id: str,
+    filename: str,
+    mime_type: str = "application/octet-stream",
+    origin: str | None = None,
+    root_folder_id: str | None = None,
+    root_folder_name: str | None = None,
+    service: Any | None = None,
+) -> dict[str, str]:
+    """Create a Google Drive resumable upload URL for direct browser-to-Drive uploads."""
+    import urllib.request
+
+    drive_service = service or get_drive_service()
+    if root_folder_id:
+        effective_root_id = root_folder_id
+    elif root_folder_name:
+        effective_root_id = None
+    else:
+        effective_root_id = os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_ID") or None
+    effective_root_name = root_folder_name or os.environ.get("GOOGLE_DRIVE_ROOT_FOLDER_NAME", "DOD_Order_Media")
+
+    if not effective_root_id:
+        effective_root_id = get_or_create_folder(drive_service, effective_root_name)
+
+    order_folder_id = get_or_create_folder(drive_service, order_id, parent_id=effective_root_id)
+    try:
+        drive_service.permissions().create(
+            fileId=order_folder_id,
+            body={"type": "anyone", "role": "reader"},
+            supportsAllDrives=True,
+        ).execute()
+    except Exception:
+        pass
+
+    creds = getattr(drive_service._http, "credentials", None)
+    if creds is None:
+        raise RuntimeError("Google Drive credentials unavailable for resumable upload.")
+    if not creds.valid or not creds.token:
+        creds.refresh(Request())
+
+    req_headers = {
+        "Authorization": f"Bearer {creds.token}",
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": mime_type or "application/octet-stream",
+    }
+    if origin:
+        req_headers["Origin"] = origin
+
+    payload = json.dumps({"name": filename, "parents": [order_folder_id]}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true",
+        data=payload,
+        headers=req_headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        upload_url = resp.headers.get("Location") or ""
+    if not upload_url:
+        raise RuntimeError("Google Drive did not return a resumable upload Location URL.")
+
+    return {
+        "upload_url": upload_url,
+        "folder_id": order_folder_id,
+        "folder_link": f"https://drive.google.com/drive/folders/{order_folder_id}",
+    }
+
+
 def download_drive_file(file_id: str) -> tuple[bytes, str, str]:
     """Download a file's bytes, mime_type, and filename from Google Drive."""
     service = get_drive_service()
